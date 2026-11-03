@@ -1,6 +1,7 @@
 # Creates a GitHub release automatically whenever a tag matching v1.2.3 is
-# pushed. The release body is pulled straight from CHANGELOG.md, so the tag
-# push and the changelog entry are the only two things a release ever needs.
+# pushed. The release body is pulled straight from CHANGELOG.md, and a zip of
+# the tagged files is attached as causality-1.2.3.zip, so the tag push and the
+# changelog entry are the only two things a release ever needs.
 # Nothing else, no separate release step, no CLI, no API call by hand.
 name: Release
 
@@ -37,9 +38,17 @@ jobs:
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
+      - name: Zip the tagged files
+        run: |
+          # The folder inside the zip is named causality so it unpacks to the
+          # same place for every version.
+          git archive --format=zip --prefix=causality/ \
+            -o "causality-${{ steps.notes.outputs.version }}.zip" "$GITHUB_REF_NAME"
+
       - name: Publish the release
         uses: softprops/action-gh-release@v2
         with:
           name: "Causality ${{ steps.notes.outputs.version }}"
           body_path: /tmp/release-notes.md
+          files: causality-${{ steps.notes.outputs.version }}.zip
           make_latest: true
