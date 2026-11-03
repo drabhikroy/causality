@@ -287,6 +287,8 @@ build_llm_prompt <- function(interp, audience) {
 # Interrupted time series interpretation
 # ---------------------------------------------------------------------------
 
+# The level change leads because it answers the question most people bring to a
+# series: did things shift when the program began. The slope reads second.
 interpret_its <- function(res) {
   conf <- confidence_word(res$level, res$ci)
   dir <- if (res$level < 0) "drop" else "rise"
@@ -319,6 +321,8 @@ interpret_its <- function(res) {
   )
 }
 
+# Eight periods on a side is a floor for trusting a fitted trend, not a rule
+# from the text; shorter series get the warning so the reader weighs it.
 its_caveats <- function(res) {
   cav <- c(
     "A single series has no comparison group, so anything else that changed at the same time as the program would be folded into this estimate. A control series that did not get the program would guard against that.",
@@ -335,6 +339,8 @@ its_caveats <- function(res) {
 # Regression discontinuity interpretation
 # ---------------------------------------------------------------------------
 
+# The answer is framed as an effect at the threshold because that is all a
+# discontinuity identifies; claiming more would outrun the design.
 interpret_rdd <- function(res) {
   conf <- confidence_word(res$jump, res$ci)
   dir <- if (res$jump < 0) "drop" else "jump"
@@ -374,6 +380,8 @@ rdd_caveats <- function(res) {
 # Instrumental variables interpretation
 # ---------------------------------------------------------------------------
 
+# A weak instrument leads the headline, ahead of the estimate, because an
+# estimate from a weak first stage should not be read at all.
 interpret_iv <- function(res) {
   conf <- confidence_word(res$late, res$ci)
   headline <- if (res$weak) {
@@ -471,6 +479,8 @@ identification_check <- function(res) {
 # The weaker designs: report the number, foreground the threats
 # ---------------------------------------------------------------------------
 
+# The three weak designs below report what the data hold and then say what is
+# missing, which is the reason the text keeps them.
 interpret_oneshot <- function(res) {
   headline <- sprintf("The group averaged %s after the program. With no before measure and no comparison group, no part of this can be credited to the program.",
                       fmt_num(res$mean, 1))

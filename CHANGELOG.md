@@ -4,6 +4,41 @@ Notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- A file with its own column names was refused unless every column carried the
+  name used by the bundled sample, so the default upload path could not analyze
+  ordinary data. After a file loads, the sidebar now asks which column plays
+  each part of the design, starting from a guess.
+- A malformed file, such as a treatment column coded 1 and 2, stopped an
+  estimator with an error that ended the session. Choices are now checked before
+  a run, and any remaining failure produces a message and leaves the app open.
+- Detection matched fragments of column names, so a column such as age_years was
+  read as a clock and a matching file was sent to the time series design. Names
+  are now matched on whole words, and a time column must hold whole numbers.
+- The file control sat inside a panel that redrew when detection changed the
+  design, which cleared the chosen file from view while the server still held it.
+- The exported R script was built from the design selected in the chooser rather
+  than the result on screen, and for matching it described the method instead of
+  running it. Every exported script now reproduces the estimate on screen.
+- Column names written into the exported script were not escaped, so a crafted
+  name could have run as code when the script was sourced.
+- The written summary named the design correctly only for matching; every other
+  design was labeled a comparison group over time.
+- Before and after analyses fixed adoption at period 13 for every file. The
+  adoption period is now set in the sidebar.
+- The posttest only p value paired an unpooled standard error with pooled
+  degrees of freedom. It now uses the Welch correction and matches t.test.
+- The bundled before and after sample drew an interval that excluded its own
+  advertised six minute effect. A typical draw now stands in its place.
+
+### Added
+
+- A server test suite driving uploads, malformed files, and the download
+  handlers end to end.
+
 ## [0.7.2] - 2026-07-23
 
 ### Fixed

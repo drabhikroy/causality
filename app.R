@@ -26,6 +26,7 @@ source("R/causal_math.R")
 source("R/samples.R")
 source("R/interpret.R")
 source("R/refute.R")
+source("R/roles.R")
 source("R/export.R")
 source("R/modals.R")
 
@@ -110,8 +111,9 @@ DESIGNS <- list(
                   spec = "instrument", strength = "strong")
 )
 
-# The stylesheet is carried as a single quoted string, so no apostrophe may
-# appear inside it. The file was written with that rule in mind.
+# The stylesheet is read from disk and embedded in the page, rather than linked,
+# for the same reason the browser code is: a linked file that fails to load
+# leaves the page unstyled with no sign of why.
 app_css <- paste(readLines("www/app.css", warn = FALSE), collapse = "\n")
 
 # Read a browser script from disk so it can be embedded directly in the head.
@@ -370,7 +372,15 @@ ui <- fluidPage(
           tags$option(value = "sample", "Built in sample")
         )
       ),
+      # The file control sits outside any rendered output. Inside one, it was
+      # rebuilt each time detection changed the design, which cleared the chosen
+      # file from view while the server still held it.
+      conditionalPanel("input.data_source !== 'sample'",
+        div(class = "field",
+          tags$label(`for` = "file", "CSV file"),
+          tags$input(id = "file", type = "file", accept = ".csv"))),
       uiOutput("source_detail"),
+      uiOutput("column_map"),
       uiOutput("design_controls"),
 
       actionButton("run", "Run the analysis", class = "run-btn"),
@@ -421,7 +431,7 @@ server <- function(input, output, session) {
   # the last result and its reading, the frame that produced it (kept so the
   # placebo test can reuse it without a second read), and any detection note.
   state <- reactiveValues(design = "matching", result = NULL, interp = NULL,
-                          detect = NULL)
+                          detect = NULL, upload = NULL, runspec = NULL)
 
   observeEvent(input$design, {
     if (input$design %in% names(DESIGNS)) {
@@ -475,11 +485,16 @@ server <- function(input, output, session) {
     fp <- input$file
     if (is.null(fp)) return(NULL)
     df <- tryCatch(
-      suppressWarnings(readr::read_csv(fp$datapath, show_col_types = FALSE,
-                                       n_max = 2000)),
-      error = function(e) NULL)
-    if (is.null(df) || ncol(df) < 2) return(NULL)
-    det <- detect_design(df)
+      suppressWarnings(readr::read_csv(fp$datapath, show_col_types = FALSE)),
+      error = function(e) e)
+    if (inherits(df, "error") || ncol(df) < 1 || nrow(df) < 1) {
+      state$upload <- NULL
+      showNotification("That file could not be read as a CSV with a header row and at least one row of data.",
+                       type = "error", duration = NULL)
+      return(NULL)
+    }
+    state$upload <- as.data.frame(df, check.names = FALSE)
+    det <- detect_design(state$upload)
     state$design <- det$design
     state$detect <- det
   })
@@ -526,21 +541,65 @@ server <- function(input, output, session) {
       div(class = "field",
         tags$label(spec$label),
         div(class = "hint", spec$blurb))
-    } else {
+    } else if (is.null(state$upload)) {
       div(class = "field",
-        tags$label(`for` = "file", "CSV file"),
-        tags$input(id = "file", type = "file", accept = ".csv",
-          onchange = "Shiny.setInputValue('file_name', this.files[0] ? this.files[0].name : '')"),
         div(class = "hint", upload_hint(state$design)),
         div(class = "hint",
-          "New to this? Open Data format in the header for the exact columns and an example, or switch Source to the built in sample to see a worked run."))
-    }
+          "New to this? Open Data format in the header for the columns each design needs, or switch Source to the built in sample to see a worked run."))
+    } else NULL
+  })
+
+  # After an upload, one control per part of the design, filled with a first
+  # guess. A choice the person already made survives a redraw as long as the
+  # column still exists, so changing design does not wipe their work.
+  output$column_map <- renderUI({
+    if ((input$data_source %||% "upload") == "sample") return(NULL)
+    df <- state$upload
+    if (is.null(df)) return(NULL)
+    design <- state$design
+    roles <- DESIGN_ROLES[[design]]
+    guess <- guess_roles(df, design)
+    cols <- names(df)
+    tagList(
+      div(class = "side-label", "Columns"),
+      div(class = "hint", sprintf("%s rows read. Check which column plays each part.", nrow(df))),
+      lapply(names(roles), function(r) {
+        id <- paste0("role_", r)
+        prev <- isolate(input[[id]])
+        if (r == "covariates") {
+          sel <- if (length(prev) && all(prev %in% cols)) prev else guess$covariates
+          div(class = "field role-field",
+            checkboxGroupInput(id, roles[[r]], choices = cols, selected = sel))
+        } else {
+          sel <- if (length(prev) == 1 && prev %in% cols) prev else guess[[r]] %||% ""
+          div(class = "field role-field",
+            selectInput(id, roles[[r]], choices = c("Choose a column" = "", cols),
+                        selected = sel, selectize = FALSE))
+        }
+      }))
   })
 
   # Each design shows only the controls it needs: a caliper for matching, the
   # interruption period for a time series, the cutoff for a discontinuity.
   output$design_controls <- renderUI({
     d <- state$design
+    src <- input$data_source %||% "upload"
+    df <- state$upload
+    guess <- if (src != "sample" && !is.null(df)) guess_roles(df, d) else list()
+    # A default from the data, the middle of the chosen column, beats a number
+    # that only makes sense for the bundled sample.
+    mid <- function(role, fallback) {
+      col <- guess[[role]]
+      if (src == "sample" || is.null(col) || !is.numeric(df[[col]])) return(fallback)
+      signif(stats::median(df[[col]], na.rm = TRUE), 4)
+    }
+    number_field <- function(id, label, value, hint) {
+      div(class = "field",
+        tags$label(`for` = id, label),
+        tags$input(id = id, type = "number", value = value, step = "any",
+          onchange = sprintf("Shiny.setInputValue('%s', this.value)", id)),
+        div(class = "hint", hint))
+    }
     if (d == "matching") {
       tagList(
         div(class = "side-label", "Matching rule"),
@@ -555,22 +614,15 @@ server <- function(input, output, session) {
           div(class = "hint",
             "How close a match must be, in standard deviations of the score. Smaller is stricter."))
       )
+    } else if (d == "did") {
+      number_field("adopt", "Adoption period", mid("time", sample_specs$policy$adopt),
+        "The first period in which adopting units had the change. Periods before it count as before.")
     } else if (d == "its") {
-      spec <- sample_specs$series
-      div(class = "field",
-        tags$label(`for` = "intervention", "Interruption period"),
-        tags$input(id = "intervention", type = "number", value = spec$intervention,
-          onchange = "Shiny.setInputValue('intervention', this.value)"),
-        div(class = "hint",
-          "The period when the program starts. The sample starts at week twenty seven."))
+      number_field("intervention", "Interruption period", mid("time", sample_specs$series$intervention),
+        "The first period in which the program was in place.")
     } else if (d == "rdd") {
-      spec <- sample_specs$cutoff
-      div(class = "field",
-        tags$label(`for` = "cutoff", "Cutoff value"),
-        tags$input(id = "cutoff", type = "number", value = spec$cutoff, step = "any",
-          onchange = "Shiny.setInputValue('cutoff', this.value)"),
-        div(class = "hint",
-          "The score at or above which the program applies. The sample cutoff is sixty."))
+      number_field("cutoff", "Cutoff value", mid("running", sample_specs$cutoff$cutoff),
+        "The score at or above which the program applies.")
     } else NULL
   })
 
@@ -579,61 +631,36 @@ server <- function(input, output, session) {
   # the result so the figures can redraw on a palette change without recomputing.
   observeEvent(input$run, {
     design <- state$design
-    df <- load_data(input, design, session)
-    if (is.null(df)) return(NULL)
-
-    if (design == "oneshot") {
-      spec <- design_spec("oneshot")
-      res <- run_oneshot(df, spec$outcome)
-      interp <- interpret_oneshot(res)
-      session$sendCustomMessage("causality-plot", wire_oneshot(res))
-    } else if (design == "prepost") {
-      spec <- design_spec("prepost")
-      res <- run_prepost(df, spec$pre, spec$post)
-      interp <- interpret_prepost(res)
-      session$sendCustomMessage("causality-plot", wire_prepost(res))
-    } else if (design == "posttest_only") {
-      spec <- design_spec("posttest_only")
-      res <- run_posttest_only(df, spec$outcome, spec$treat)
-      interp <- interpret_posttest_only(res)
-      session$sendCustomMessage("causality-plot", wire_posttest_only(res))
-    } else if (design == "matching") {
-      spec <- resolve_spec(input, df, "matching")
-      cal <- as.numeric(input$caliper %||% 0.2)
-      res <- run_matching(df, spec$outcome, spec$treat, spec$covariates,
-                          caliper_mult = cal)
-      interp <- interpret_matching(res)
-      session$sendCustomMessage("causality-plot", wire_matching(res))
-    } else if (design == "did") {
-      spec <- resolve_spec(input, df, "did")
-      res <- run_did(df, spec$outcome, spec$unit, spec$time, spec$treat,
-                     adopt_time = spec$adopt)
-      interp <- interpret_did(res)
-      session$sendCustomMessage("causality-plot", wire_did(res))
-    } else if (design == "its") {
-      spec <- resolve_spec(input, df, "its")
-      iv <- suppressWarnings(as.numeric(input$intervention))
-      if (is.na(iv)) iv <- spec$intervention
-      res <- run_its(df, spec$outcome, spec$time, intervention_time = iv)
-      interp <- interpret_its(res)
-      session$sendCustomMessage("causality-plot", wire_its(res))
-    } else if (design == "rdd") {
-      spec <- resolve_spec(input, df, "rdd")
-      cut <- suppressWarnings(as.numeric(input$cutoff))
-      if (is.na(cut)) cut <- spec$cutoff
-      res <- run_rdd(df, spec$outcome, spec$running, cutoff = cut)
-      interp <- interpret_rdd(res)
-      session$sendCustomMessage("causality-plot", wire_rdd(res))
-    } else {
-      spec <- resolve_spec(input, df, "iv")
-      res <- run_iv(df, spec$outcome, spec$treat, spec$instrument,
-                    controls = spec$controls %||% character(0))
-      interp <- interpret_iv(res)
-      session$sendCustomMessage("causality-plot", wire_iv(res))
+    src <- input$data_source %||% "upload"
+    df <- if (src == "sample") sample_frame(design) else state$upload
+    if (is.null(df)) {
+      showNotification("Choose a CSV file first, or switch Source to the built in sample.",
+                       type = "warning")
+      return(NULL)
     }
-    state$result <- res
-    state$interp <- interp
+    spec <- if (src == "sample") sample_roles(design) else mapped_roles(design, input)
+    params <- read_params(design, input, src)
+    problem <- validate_roles(df, design, spec, params)
+    if (!is.null(problem)) {
+      showNotification(problem, type = "warning", duration = NULL)
+      return(NULL)
+    }
+    spec <- c(spec, params)
+    # Validation catches the failures that can be named in advance. Anything it
+    # misses is caught here, so a bad file produces a message and leaves the app
+    # running, rather than ending the session.
+    out <- tryCatch(run_design(design, df, spec), error = function(e) e)
+    if (inherits(out, "error")) {
+      showNotification(paste("The analysis could not finish:", conditionMessage(out),
+                             "Check the column choices and try again."),
+                       type = "error", duration = NULL)
+      return(NULL)
+    }
+    session$sendCustomMessage("causality-plot", out$wire)
+    state$result <- out$res
+    state$interp <- out$interp
     state$rundata <- df
+    state$runspec <- spec
   })
 
   # The whole reading is one output, so a fresh run replaces it wholesale and
@@ -644,10 +671,9 @@ server <- function(input, output, session) {
     interp <- state$interp
     nc <- naive_contrast(res)
 
-    # Card tone follows the identification check rather than the wording of a
-    # card title. An earlier version matched on words in the title, which broke
-    # as soon as new designs arrived with different titles, and left the designs
-    # that identify nothing looking as though they had passed.
+    # Card tone follows the identification check, not the wording of a card
+    # title, so a design that identifies nothing can never look as though it
+    # passed, whatever its cards happen to be called.
     chk <- identification_check(res)
     card_tone <- if (isFALSE(res$identified)) "verdict-warn"
                  else if (chk$ok) "verdict-good" else "verdict-warn"
@@ -746,13 +772,18 @@ server <- function(input, output, session) {
   # the real effect compares with the placebo distribution that carries no true
   # effect. Available for the designs where the reshuffle is both fast and clean.
   observeEvent(input$placebo, {
-    res <- state$result; df <- state$rundata
-    if (is.null(res) || is.null(df)) return(NULL)
-    spec <- design_spec(res$design)
+    res <- state$result; df <- state$rundata; spec <- state$runspec
+    if (is.null(res) || is.null(df) || is.null(spec)) return(NULL)
     real <- switch(res$design, did = res$did, its = res$level, rdd = res$jump)
-    iv_time <- if (res$design == "its") res$intervention_time else NULL
-    B <- 200
-    p <- run_placebo(res$design, df, spec, real, B = B, intervention = iv_time)
+    p <- tryCatch(
+      run_placebo(res$design, df, spec, real, B = 200,
+                  intervention = if (res$design == "its") res$intervention_time),
+      error = function(e) e)
+    if (inherits(p, "error")) {
+      showNotification(paste("The placebo test could not finish:", conditionMessage(p)),
+                       type = "error", duration = NULL)
+      return(NULL)
+    }
     showModal(placebo_modal(p, res$design))
   })
 
@@ -776,16 +807,20 @@ server <- function(input, output, session) {
   # is on screen.
   output$dl_report <- downloadHandler(
     filename = function() paste0("causality-", state$result$design, "-writeup.txt"),
-    content = function(path) writeLines(build_report(state$result, state$interp), path)
+    content = function(path) {
+      d <- state$result$design
+      writeLines(build_report(state$result, state$interp, design_full_name(d)), path)
+    }
   )
-  # Reproducible R. A standalone base R script that reruns the current design on
-  # the same data and prints the estimate, for the researcher who wants the
-  # pipeline outside the app.
+  # Reproducible R. A standalone base R script that reruns the result on screen
+  # with the columns and settings it was computed from. The design comes from
+  # the result, not the chooser, since someone may pick a new design and export
+  # before running it.
   output$dl_code <- downloadHandler(
     filename = function() paste0("causality-", state$result$design, "-reproduce.R"),
     content = function(path) {
-      src <- if ((input$data_source %||% "upload") == "sample") "sample" else "upload"
-      writeLines(build_r_code(state$design, src, input), path)
+      d <- state$result$design
+      writeLines(build_r_code(d, state$runspec, design_full_name(d)), path)
     }
   )
   output$dl_template_matching <- downloadHandler(
@@ -908,75 +943,83 @@ empty_state <- function(design) {
       "Pick a study design on the left, load your own CSV or switch to the built in sample, then run the analysis. If you load a file, the app suggests a design from its columns. The tour in the header walks through the idea in a minute."))
 }
 
-# Read whichever source is selected and check that the columns the chosen
-# design needs are present. A missing column stops the run with a message
-# naming exactly what was absent, rather than failing later inside a model.
-load_data <- function(input, design, session) {
-  src <- input$data_source %||% "upload"
-  if (src == "sample") {
-    return(switch(design,
-      oneshot = make_onegroup_sample(),
-      prepost = make_beforeafter1_sample(),
-      posttest_only = make_twogroup_sample(),
-      matching = make_training_sample(),
-      did = make_policy_sample(),
-      its = make_series_sample(),
-      rdd = make_cutoff_sample(),
-      iv = make_instrument_sample()))
-  }
-  fp <- input$file
-  if (is.null(fp)) {
-    showNotification("Choose a CSV file first, or switch Source to the built in sample.",
-                     type = "warning")
-    return(NULL)
-  }
-  df <- suppressWarnings(readr::read_csv(fp$datapath, show_col_types = FALSE))
-  spec <- design_spec(design)
-  need <- switch(design,
-    oneshot = c(spec$outcome),
-    prepost = c(spec$pre, spec$post),
-    posttest_only = c(spec$outcome, spec$treat),
-    matching = c(spec$outcome, spec$treat, spec$covariates),
-    did = c(spec$outcome, spec$unit, spec$time, spec$treat),
-    its = c(spec$outcome, spec$time),
-    rdd = c(spec$outcome, spec$running),
-    iv = c(spec$outcome, spec$treat, spec$instrument))
-  missing <- setdiff(need, names(df))
-  if (length(missing) > 0) {
-    showNotification(
-      paste("The file is missing these columns:", paste(missing, collapse = ", "),
-            ". Open Data format in the header for the exact shape."),
-      type = "error", duration = NULL)
-    return(NULL)
-  }
-  df
-}
-
 # The sample spec that goes with a design key.
 design_spec <- function(design) sample_specs[[DESIGNS[[design]]$spec]]
 
-# Uploads are matched on every numeric column beyond the outcome and treatment,
-# which avoids forcing a column picker on the user while still letting a real
-# file work. Samples always use their known spec so the planted effect is exact.
-resolve_spec <- function(input, df, design) {
+# The bundled sample for a design, generated fresh so it always matches the
+# planted effect its description promises.
+sample_frame <- function(design) {
+  switch(design,
+    oneshot = make_onegroup_sample(),
+    prepost = make_beforeafter1_sample(),
+    posttest_only = make_twogroup_sample(),
+    matching = make_training_sample(),
+    did = make_policy_sample(),
+    its = make_series_sample(),
+    rdd = make_cutoff_sample(),
+    iv = make_instrument_sample())
+}
+
+# The column for each role, as the sample names it.
+sample_roles <- function(design) {
   spec <- design_spec(design)
-  if ((input$data_source %||% "upload") == "sample") return(spec)
-  if (design == "matching") {
-    known <- c(spec$outcome, spec$treat)
-    covs <- setdiff(names(df)[vapply(df, is.numeric, logical(1))], known)
-    if (length(covs) == 0) covs <- spec$covariates
-    list(outcome = spec$outcome, treat = spec$treat, covariates = covs)
-  } else if (design == "rdd") {
-    # Running variable: the numeric column, other than the outcome, that a
-    # binary column splits at a threshold; otherwise the widest spread column.
-    num <- names(df)[vapply(df, is.numeric, logical(1))]
-    cont <- setdiff(num, spec$outcome)
-    running <- if (spec$running %in% names(df)) spec$running
-               else if (length(cont)) cont[which.max(vapply(cont,
-                 function(c) stats::sd(df[[c]], na.rm = TRUE), numeric(1)))]
-               else spec$running
-    list(outcome = spec$outcome, running = running, cutoff = spec$cutoff)
-  } else spec
+  spec[intersect(names(spec), names(DESIGN_ROLES[[design]]))]
+}
+
+# The column for each role, as the person chose it after uploading. Only the
+# roles this design asks for are read, so a choice left over from a different
+# design cannot leak into the run.
+mapped_roles <- function(design, input) {
+  roles <- names(DESIGN_ROLES[[design]])
+  out <- lapply(roles, function(r) input[[paste0("role_", r)]])
+  names(out) <- roles
+  out
+}
+
+# The numeric settings for a run. Values arrive from the browser as text, so
+# each passes through as.numeric; one that does not parse falls back to the
+# default rather than reaching an estimator or the exported script as text.
+read_params <- function(design, input, src) {
+  num <- function(x, fallback) {
+    v <- suppressWarnings(as.numeric(x))
+    if (length(v) == 1 && is.finite(v)) v else fallback
+  }
+  # The caliper slider offers 0.05 to 0.5. A value sent outside that range, by a
+  # crafted request or a stale page, is held to it rather than trusted.
+  list(caliper = min(0.5, max(0.05, num(input$caliper, 0.2))),
+       adopt = num(input$adopt, sample_specs$policy$adopt),
+       intervention = num(input$intervention, sample_specs$series$intervention),
+       cutoff = num(input$cutoff, sample_specs$cutoff$cutoff))
+}
+
+# Run one design and return the result, its reading, and the plot payload.
+# Kept apart from the server so a single guard around it catches any failure.
+run_design <- function(design, df, spec) {
+  res <- switch(design,
+    oneshot = run_oneshot(df, spec$outcome),
+    prepost = run_prepost(df, spec$pre, spec$post),
+    posttest_only = run_posttest_only(df, spec$outcome, spec$treat),
+    matching = run_matching(df, spec$outcome, spec$treat, spec$covariates,
+                            caliper_mult = spec$caliper),
+    did = run_did(df, spec$outcome, spec$unit, spec$time, spec$treat,
+                  adopt_time = spec$adopt),
+    its = run_its(df, spec$outcome, spec$time, intervention_time = spec$intervention),
+    rdd = run_rdd(df, spec$outcome, spec$running, cutoff = spec$cutoff),
+    iv = run_iv(df, spec$outcome, spec$treat, spec$instrument))
+  # A result that cannot be read stops here with a sentence the person can act
+  # on, before the reading code sees an undefined value.
+  problem <- result_problem(res)
+  if (!is.null(problem)) stop(problem, call. = FALSE)
+  interp <- switch(design,
+    oneshot = interpret_oneshot(res), prepost = interpret_prepost(res),
+    posttest_only = interpret_posttest_only(res), matching = interpret_matching(res),
+    did = interpret_did(res), its = interpret_its(res), rdd = interpret_rdd(res),
+    iv = interpret_iv(res))
+  wire <- switch(design,
+    oneshot = wire_oneshot(res), prepost = wire_prepost(res),
+    posttest_only = wire_posttest_only(res), matching = wire_matching(res),
+    did = wire_did(res), its = wire_its(res), rdd = wire_rdd(res), iv = wire_iv(res))
+  list(res = res, interp = interp, wire = wire)
 }
 
 # Ask a local model to reword a finished reading. Every failure path returns

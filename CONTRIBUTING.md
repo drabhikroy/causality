@@ -32,7 +32,7 @@ without it.
 Rscript tests/run_tests.R
 ```
 
-The gate must pass before a pull request is reviewed. It runs five suites:
+The gate must pass before a pull request is reviewed. It runs seven suites:
 
 - **Estimators.** Every design is checked against an effect planted at a known
   size in its sample data. The three designs that identify nothing are checked
@@ -45,12 +45,27 @@ The gate must pass before a pull request is reviewed. It runs five suites:
   time.
 - **DOM.** The browser code under jsdom, including the tour, the appearance
   controls, and every design notation diagram.
-- **Live boot.** The app starts and serves its page.
+- **Reference.** Each estimator, standard errors and the first stage F
+  included, agrees with AER, MatchIt, or base R to machine precision. The
+  estimator suite checks answers land near planted effects, which a wrong
+  formula can still do; this one cannot be satisfied that way.
+- **Server.** The app driven end to end through uploads with their own column
+  names, malformed files that must be refused with a message rather than end
+  the session, and the real download handlers.
+- **Live boot.** The app starts, serves its page, and carries the file control
+  in the static page.
 
 The DOM suite needs jsdom, which is scoped to the test folder:
 
 ```sh
 cd tests && npm install && cd ..
+```
+
+The reference suite needs packages the app does not depend on. Without them it
+fails and says which are missing, rather than reporting a pass it did not earn:
+
+```r
+install.packages(c("AER", "MatchIt", "sandwich", "lmtest"))
 ```
 
 ## Adding a study design
@@ -75,16 +90,20 @@ the prose is missing.
    must be one the estimator can actually recover, since the suite checks it.
 5. **Registration** in `app.R`. An entry in `DESIGNS` with its name, notation,
    and description, membership in the right group in `DESIGN_GROUPS`, and
-   branches in the run handler, `load_data()`, `design_full_name()`,
+   branches in `run_design()`, `sample_frame()`, `design_full_name()`,
    `results_subhead()`, and `upload_hint()`.
-6. **Notation** in `www/notation.js`. The design in O and X form, following the
+6. **Roles** in `R/roles.R`. An entry in `DESIGN_ROLES` naming each part the
+   design needs, its sample in `DESIGNS_SPEC_KEY`, and any checks it needs in
+   `validate_roles()`, so a bad file is refused with a sentence rather than
+   reaching the estimator.
+7. **Notation** in `www/notation.js`. The design in O and X form, following the
    text. A design with no comparison group must not draw the dashed rule, since
    that rule means two nonequivalent groups.
-7. **Figure** in `www/plots.js`. A draw function, an entry in `hostsReady()`,
+8. **Figure** in `www/plots.js`. A draw function, an entry in `hostsReady()`,
    and a branch in the render dispatch.
-8. **Detection** in `detect_design()`. A rule that recognizes the column shape,
+9. **Detection** in `detect_design()`. A rule that recognizes the column shape,
    placed so that more specific rules run before more general ones.
-9. **Documentation.** A schema section in `guide_modal()` in `R/modals.R`, and a
+10. **Documentation.** A schema section in `guide_modal()` in `R/modals.R`, and a
    branch in `build_r_code()` in `R/export.R` so the design can be exported as a
    standalone script.
 

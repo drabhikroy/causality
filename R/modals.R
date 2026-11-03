@@ -53,7 +53,7 @@ guide_modal <- function(design) {
     div(class = "modal-card",
       h2("How to format your data"),
       tags$p(class = "read-sub",
-        "Causality reads a plain CSV: one row per observation, a header row of column names, and no merged cells or summary rows. Which columns it needs depends on the design."),
+        "Causality reads a plain CSV: one row per observation, a header row of column names, and no merged cells or summary rows. Which columns it needs depends on the design. Column names can be anything: the names below are examples, and after a file is loaded the sidebar asks which column plays each part."),
 
       h3("One group, measured once after"),
       tags$p("The simplest file there is: one outcome column, one row per person. This design identifies no effect, so the app reports the average and says so."),
@@ -79,7 +79,7 @@ guide_modal <- function(design) {
           tags$tr(tags$td(span(class = "schema-req", "attended")), tags$td("1 if in the program, else 0"), tags$td("1")))),
 
       h3("Matched comparison"),
-      tags$p("One row per person. You need an outcome, a column marking who received the program as 1 and who did not as 0, and one or more background traits to match on. Any extra numeric columns are used as matching traits."),
+      tags$p("One row per person. You need an outcome, a column marking who received the program as 1 and who did not as 0, and one or more background traits to match on. Every other numeric column starts out ticked as a trait to match on, and any of them can be unticked."),
       tags$table(class = "schema-table",
         tags$thead(tags$tr(tags$th("column"), tags$th("meaning"), tags$th("example"))),
         tags$tbody(
@@ -90,7 +90,7 @@ guide_modal <- function(design) {
       downloadButton("dl_template_matching", "Download a matching template CSV", class = "hbtn"),
 
       h3("Before and after"),
-      tags$p("One row per unit per time period. You need an outcome, a unit id, a time column, and a column marking which units ever adopt the change as 1 and which never do as 0. The same unit appears on many rows, once per period."),
+      tags$p("One row per unit per time period. You need an outcome, a unit id, a time column, and a column marking which units ever adopt the change as 1 and which never do as 0. The same unit appears on many rows, once per period. The period when adoption began is set in the sidebar."),
       tags$table(class = "schema-table",
         tags$thead(tags$tr(tags$th("column"), tags$th("meaning"), tags$th("example"))),
         tags$tbody(
@@ -134,6 +134,8 @@ guide_modal <- function(design) {
   )
 }
 
+# Written for someone who has never run a local model, so it explains what one
+# is before how to install it, and states the one rule that never changes last.
 models_modal <- function() {
   modalDialog(
     title = NULL, easyClose = TRUE, size = "l",

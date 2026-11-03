@@ -2,10 +2,9 @@
 # PolyForm Noncommercial License 1.0.0. See LICENSE.md.
 
 # causal_math.R
-# The analysis layer for Otherwise. Two study designs live here: a matched
-# comparison built on propensity scores, and a before and after comparison
-# across two groups (difference in differences). Everything is computed with
-# ordinary regression and arithmetic so a reviewer can trace every number.
+# The analysis layer for Causality: one estimator per design, plus detection.
+# Everything is ordinary regression and arithmetic so every number can be traced,
+# and the reference suite holds each estimator to an independent implementation.
 # No model, local or remote, ever produces a statistic in this app.
 
 library(dplyr)
@@ -477,10 +476,22 @@ detect_design <- function(df) {
   bins <- num[vapply(num, is_binary, logical(1))]
   cont <- setdiff(num, bins)
 
-  hint <- function(pats) nm[grepl(paste(pats, collapse = "|"), tolower(nm))]
-  time_like <- hint(c("time", "month", "week", "period", "day", "year", "quarter", "wave"))
-  unit_like <- hint(c("unit", "site", "clinic", "school", "id", "county", "store", "region"))
-  run_like  <- hint(c("score", "running", "rating", "index", "income", "age", "gpa", "distance"))
+  # Whole words only: substring matching read age_years as a clock. A time
+  # column must also hold whole numbers, since a period count never reads 37.4.
+  hint <- function(words) {
+    nm[vapply(nm, function(x) {
+      any(tolower(unlist(strsplit(x, "[^A-Za-z0-9]+"))) %in% words)
+    }, logical(1))]
+  }
+  whole <- function(col) {
+    v <- stats::na.omit(df[[col]])
+    is.numeric(v) && length(v) > 0 && all(abs(v - round(v)) < 1e-9)
+  }
+  time_like <- hint(c("time", "t", "month", "months", "week", "weeks", "period",
+                      "periods", "day", "days", "year", "years", "quarter", "wave", "date"))
+  time_like <- time_like[vapply(time_like, whole, logical(1))]
+  unit_like <- hint(c("unit", "site", "clinic", "school", "id", "county", "store",
+                      "region", "district", "hospital", "firm"))
 
   # A running variable that a binary column splits at a threshold points to a
   # regression discontinuity, the most specific structure to spot.
@@ -522,7 +533,8 @@ detect_design <- function(df) {
 
   # A binary treatment alongside a column that looks like an instrument, and a
   # separate outcome, points to instrumental variables.
-  instr_like <- hint(c("instrument", "distance", "lottery", "assigned", "encouragement", "draft"))
+  instr_like <- hint(c("instrument", "distance", "lottery", "assigned", "encouragement",
+                       "draft", "offer", "eligible"))
   if (length(bins) > 0 && length(instr_like) > 0) {
     return(list(design = "iv",
       reason = sprintf("A treatment marker with a column that reads like an instrument (%s) suits instrumental variables.", instr_like[1]),
@@ -531,8 +543,8 @@ detect_design <- function(df) {
 
   # A pair of columns that look like a before and after measure of the same
   # thing, with no group marker, is the one group pretest posttest design.
-  pre_like <- hint(c("before", "pre_", "_pre", "baseline", "t1"))
-  post_like <- hint(c("after", "post_", "_post", "followup", "t2"))
+  pre_like <- hint(c("before", "pre", "baseline", "pretest", "t1"))
+  post_like <- hint(c("after", "post", "followup", "posttest", "t2"))
   if (length(bins) == 0 && length(pre_like) > 0 && length(post_like) > 0) {
     return(list(design = "prepost",
       reason = "A before measure and an after measure with no comparison group is the one group pretest posttest design.",
@@ -686,8 +698,10 @@ run_posttest_only <- function(data, outcome_col, treat_col) {
   yt <- d[[outcome_col]][d[[treat_col]] == 1]
   yc <- d[[outcome_col]][d[[treat_col]] == 0]
   est <- mean(yt) - mean(yc)
-  se <- sqrt(stats::var(yt) / length(yt) + stats::var(yc) / length(yc))
-  dfw <- length(yt) + length(yc) - 2
+  vt <- stats::var(yt) / length(yt); vc <- stats::var(yc) / length(yc)
+  se <- sqrt(vt + vc)
+  # An unpooled error needs unpooled degrees of freedom, the Welch count.
+  dfw <- (vt + vc)^2 / (vt^2 / (length(yt) - 1) + vc^2 / (length(yc) - 1))
   tcrit <- qt(0.975, dfw)
   list(design = "posttest_only", n_used = nrow(d),
        n_treated = length(yt), n_control = length(yc),

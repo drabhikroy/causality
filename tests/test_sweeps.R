@@ -17,7 +17,7 @@ report <- function(label, hits) {
 }
 
 src_files <- c("app.R", "R/causal_math.R", "R/samples.R", "R/interpret.R", "R/refute.R",
-               "R/export.R", "R/modals.R",
+               "R/export.R", "R/modals.R", "R/roles.R",
                "www/plots.js", "www/notation.js",
                "www/app.css")
 all_text <- unlist(lapply(src_files, function(f) readLines(f, warn = FALSE)))
@@ -59,6 +59,24 @@ for (w in banned) {
   }
 }
 report("banned words in source", banned_hits)
+
+# ---- Comment density, per source file, held to the ten to twenty five
+#      percent range CONTRIBUTING sets. A comment line counts only if it carries
+#      words: a rule of dashes that frames a section explains nothing. ----
+density_hits <- character(0)
+for (f in setdiff(src_files, "www/app.css")) {
+  lines <- readLines(f, warn = FALSE)
+  body <- lines[nzchar(trimws(lines))]
+  pat <- if (grepl("[.]R$", f)) "^\\s*#" else "^\\s*(//|/[*]|[*])"
+  is_comment <- grepl(pat, body)
+  wordy <- is_comment & grepl("[A-Za-z]{2,}", body)
+  # The license notice is required boilerplate, not explanation.
+  wordy <- wordy & !grepl("Required Notice|PolyForm Noncommercial", body)
+  share <- sum(wordy) / sum(!is_comment | wordy)
+  if (share < 0.10 || share > 0.25)
+    density_hits <- c(density_hits, sprintf("%s at %.0f percent", f, 100 * share))
+}
+report("comment density between ten and twenty five percent", density_hits)
 
 # ---- Dashes. No em or en dash anywhere. Hyphen minus is fine. ----
 dash_hits <- grep("\u2014|\u2013", all_text, value = TRUE)

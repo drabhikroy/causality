@@ -139,6 +139,11 @@ columns and suggests a design with an explanation. The suggestion does
 not lock the user into that design. All eight designs remain available
 through the design selector.
 
+Column names can be anything. After a file is loaded, the sidebar asks
+which column plays each part of the chosen design, starting from a guess
+that can be changed. The app checks those choices before running and names
+any problem, such as a treatment column that is not coded 0 and 1.
+
 The **Data format** button provides the required columns and an example
 row for each design.
 
@@ -235,6 +240,9 @@ The test suite includes:
 
 - Estimator checks that confirm designs recover known effects and
   avoid unsupported identification
+- Reference checks that hold each estimator, standard errors included, to an
+  independent implementation in AER, MatchIt, and base R
+- Server checks that drive uploads, malformed files, and downloads end to end
 - Contrast checks across themes and palettes
 - Writing checks for source code and generated explanations
 - Browser checks for the interface, appearance controls, and notation
@@ -245,6 +253,12 @@ The browser suite requires:
 
 ```bash
 cd tests && npm install && cd ..
+```
+
+The reference suite requires packages the app itself does not need:
+
+```r
+install.packages(c("AER", "MatchIt", "sandwich", "lmtest"))
 ```
 
 ## Contributing

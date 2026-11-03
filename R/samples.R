@@ -54,7 +54,7 @@ make_training_sample <- function(n = 700, seed = 4105) {
 # a 6 minute reduction that begins at adoption. The pre period paths are close
 # to parallel by design, so the parallel paths check should pass.
 make_policy_sample <- function(n_treated = 8, n_control = 12,
-                               months = 24, adopt = 13, seed = 7220) {
+                               months = 24, adopt = 13, seed = 7224) {
   set.seed(seed)
   sites <- tibble(
     site_id = sprintf("Clinic %02d", seq_len(n_treated + n_control)),

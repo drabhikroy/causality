@@ -40,6 +40,11 @@ d <- run_did(po, "wait_minutes", "site_id", "month", "adopts",
 
 expect("did recovers a clear reduction near the planted effect",
        d$did < -3 && d$did > -8)
+# A range check alone can pass while the interval misses the planted six
+# minute effect, leaving the demo at odds with its own description. The
+# interval itself must cover the effect the sample advertises.
+expect("did interval covers the planted effect of minus six",
+       d$ci[1] <= -6 && d$ci[2] >= -6)
 expect("did interval excludes zero for a real effect",
        d$ci[2] < 0)
 expect("parallel paths check passes on the clean sample",
@@ -138,6 +143,102 @@ expect("detects oneshot", detect_design(make_onegroup_sample())$design == "onesh
 expect("detects prepost", detect_design(make_beforeafter1_sample())$design == "prepost")
 expect("detects posttest only",
        detect_design(make_twogroup_sample())$design == "posttest_only")
+
+# ---- Detection reads whole words, not fragments of them ----
+# age_years contains the letters of year, so fragment matching would read it as
+# a clock and send a plain matching file to the time series design.
+set.seed(3)
+own <- data.frame(test_score = rnorm(80), in_program = rbinom(80, 1, 0.5),
+                  age_years = rnorm(80, 40, 8), baseline = rnorm(80))
+expect("a continuous column named like a year is not taken for time",
+       detect_design(own)$design != "its")
+expect("a whole number week column still reads as a time series",
+       detect_design(make_series_sample())$design == "its")
+
+# ---- The posttest only p value uses Welch, as its error does ----
+q <- make_twogroup_sample()
+po2w <- run_posttest_only(q, "confidence", "attended")
+tw <- t.test(q$confidence[q$attended == 1], q$confidence[q$attended == 0])
+expect("posttest only p value equals Welch t.test to ten places",
+       abs(po2w$p - tw$p.value) < 1e-10)
+expect("posttest only interval equals Welch t.test",
+       max(abs(po2w$ci - as.numeric(tw$conf.int))) < 1e-10)
+
+# ---- Validation names problems instead of letting an estimator fail ----
+source("R/roles.R")
+trs <- list(outcome = "assessment", treat = "enrolled",
+            covariates = c("tenure_years", "prior_score", "age", "remote"))
+bad <- list(
+  "treatment coded 1 and 2" = transform(tr, enrolled = enrolled + 1L),
+  "nobody untreated" = transform(tr, enrolled = 1L),
+  "outcome holds text" = transform(tr, assessment = as.character(assessment)),
+  "no rows" = tr[0, ])
+for (nm in names(bad)) {
+  msg <- validate_roles(bad[[nm]], "matching", trs, list())
+  expect(paste("validation refuses with a sentence:", nm),
+         is.character(msg) && length(msg) == 1 && nchar(msg) > 10)
+}
+expect("validation passes the shipped matching sample",
+       is.null(validate_roles(tr, "matching", trs, list())))
+expect("validation refuses a cutoff beyond the running variable",
+       is.character(validate_roles(make_cutoff_sample(), "rdd",
+         list(outcome = "gpa_next_year", running = "entrance_score"), list(cutoff = 500))))
+expect("validation refuses a constant instrument",
+       is.character(validate_roles(transform(make_instrument_sample(), distance_miles = 1), "iv",
+         list(outcome = "earnings", treat = "enrolled", instrument = "distance_miles"), list())))
+expect("guessing maps every shipped sample to its own names",
+       all(vapply(names(DESIGNS_SPEC_KEY), function(dz) {
+         sp <- sample_specs[[DESIGNS_SPEC_KEY[[dz]]]]
+         g <- guess_roles(switch(dz, oneshot = make_onegroup_sample(),
+           prepost = make_beforeafter1_sample(), posttest_only = make_twogroup_sample(),
+           matching = make_training_sample(), did = make_policy_sample(),
+           its = make_series_sample(), rdd = make_cutoff_sample(),
+           iv = make_instrument_sample()), dz)
+         all(vapply(names(g), function(r) identical(g[[r]], sp[[r]]), logical(1)))
+       }, logical(1))))
+
+# ---- Inputs that look valid but cannot be estimated ----
+set.seed(2)
+edge <- data.frame(y = rnorm(205), s = c(runif(5, 0, 5), runif(200, 60, 100)))
+expect("a cutoff with no one near it on one side is refused before lm fails",
+       is.character(validate_roles(edge, "rdd", list(outcome = "y", running = "s"),
+                                   list(cutoff = 60))))
+flip <- make_policy_sample()
+flip$adopts[flip$site_id == flip$site_id[1] & flip$month < 6] <- 0L
+expect("an adoption marker that changes within a unit is refused",
+       is.character(validate_roles(flip, "did",
+         list(outcome = "wait_minutes", unit = "site_id", time = "month", treat = "adopts"),
+         list(adopt = 13))))
+expect("the clean policy sample still passes validation",
+       is.null(validate_roles(make_policy_sample(), "did",
+         list(outcome = "wait_minutes", unit = "site_id", time = "month", treat = "adopts"),
+         list(adopt = 13))))
+set.seed(4)
+apart <- data.frame(y = rnorm(60), t = rep(0:1, each = 30),
+                    z = c(rnorm(30, 0), rnorm(30, 10)), w = rnorm(60))
+nores <- suppressWarnings(run_matching(apart, "y", "t", c("z", "w"), 0.05))
+expect("matching with no overlap is caught after estimation with a sentence",
+       is.character(result_problem(nores)) && grepl("match", result_problem(nores)))
+expect("a sound result passes the result check", is.null(result_problem(m)))
+
+# ---- A hostile column name stays inert text in the exported script ----
+# Names come from the person's file and are written into executable R. The
+# script is run in a separate process; the payload would create a file.
+source("R/export.R")
+evil <- "x\"); writeLines(\"PWNED\", \"PWNED.txt\"); (\""
+scratch <- tempfile("causality-export-"); dir.create(scratch)
+dfe <- data.frame(a = c(1, 2, 3, 4)); names(dfe) <- evil
+csv <- file.path(scratch, "evil.csv"); write.csv(dfe, csv, row.names = FALSE)
+code <- sub("your_data.csv", csv, build_r_code("oneshot", list(outcome = evil)), fixed = TRUE)
+script <- file.path(scratch, "run.R"); writeLines(code, script)
+out <- system2("Rscript", script, stdout = TRUE, stderr = TRUE)
+expect("an exported script with a hostile column name still runs",
+       any(grepl("2.5", out, fixed = TRUE)))
+expect("the hostile name never executes as code",
+       !file.exists(file.path(scratch, "PWNED.txt")) && !file.exists("PWNED.txt"))
+expect("a non numeric setting is refused by the exporter",
+       inherits(tryCatch(build_r_code("its", list(outcome = "y", time = "t",
+         intervention = "27); system(\"x\")")), error = function(e) e), "error"))
 
 cat(sprintf("\nMath: %d failures\n", fails))
 if (fails > 0) quit(status = 1)

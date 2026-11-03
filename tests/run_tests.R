@@ -18,6 +18,8 @@ run_r <- function(path) {
 run_r("tests/test_math.R")
 run_r("tests/test_contrast.R")
 run_r("tests/test_sweeps.R")
+run_r("tests/test_server.R")
+run_r("tests/test_reference.R")
 
 cat("\n=== tests/test_dom.js ===\n")
 if (system2("node", "tests/test_dom.js", stdout = "", stderr = "") != 0) status <- 1
@@ -31,15 +33,28 @@ proc <- system2("Rscript",
   c("-e", shQuote(sprintf(
     "shiny::runApp('.', port=%d, host='127.0.0.1', launch.browser=FALSE)", port))),
   stdout = FALSE, stderr = FALSE, wait = FALSE)
-Sys.sleep(9)
-ok <- FALSE
-page <- tryCatch(suppressWarnings(
-  readLines(url(sprintf("http://127.0.0.1:%d", port)), warn = FALSE)),
-  error = function(e) character(0))
+# Poll rather than sleep a fixed time: a slow machine should be given longer,
+# and a fast one should not wait for nothing. The cap keeps a dead server from
+# hanging the gate.
+page <- character(0)
+for (i in 1:60) {
+  Sys.sleep(0.5)
+  page <- tryCatch(suppressWarnings(
+    readLines(url(sprintf("http://127.0.0.1:%d", port)), warn = FALSE)),
+    error = function(e) character(0))
+  if (length(page)) break
+}
 if (any(grepl("Causality", page))) {
-  ok <- TRUE; cat("ok    app booted and served its page\n")
+  cat("ok    app booted and served its page\n")
 } else {
   status <- 1; cat("FAIL  app did not serve its page\n")
+}
+# The file control must be in the static page. Inside a rendered output it was
+# rebuilt whenever the design changed and dropped the chosen file from view.
+if (any(grepl('id="file"', page, fixed = TRUE))) {
+  cat("ok    file control is part of the static page\n")
+} else {
+  status <- 1; cat("FAIL  file control missing from the static page\n")
 }
 # Stop the background R process holding the port.
 system2("pkill", c("-f", sprintf("port=%d", port)), stdout = FALSE, stderr = FALSE)
