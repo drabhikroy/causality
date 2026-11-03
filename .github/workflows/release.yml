@@ -1,0 +1,45 @@
+# Creates a GitHub release automatically whenever a tag matching v1.2.3 is
+# pushed. The release body is pulled straight from CHANGELOG.md, so the tag
+# push and the changelog entry are the only two things a release ever needs.
+# Nothing else, no separate release step, no CLI, no API call by hand.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read this version's notes from the changelog
+        id: notes
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          # Pull everything between this version's heading and the next one,
+          # leaving the heading itself off since the release title already
+          # carries the version.
+          awk -v ver="## [$VERSION]" '
+            index($0, ver) == 1 { found = 1; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' CHANGELOG.md > /tmp/release-notes.md
+
+          if [ ! -s /tmp/release-notes.md ]; then
+            echo "No CHANGELOG.md section found for $VERSION." >&2
+            echo "Add a '## [$VERSION]' heading before tagging." >&2
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Publish the release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Causality ${{ steps.notes.outputs.version }}"
+          body_path: /tmp/release-notes.md
+          make_latest: true

@@ -6,6 +6,8 @@ Notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-11-03
+
 ### Fixed
 
 - A file with its own column names was refused unless every column carried the
@@ -38,6 +40,10 @@ Notable changes to this project are recorded here. The format follows
 
 - A server test suite driving uploads, malformed files, and the download
   handlers end to end.
+- A reference test suite checking each estimator against an established
+  package (AER, MatchIt) or base R, standard errors included.
+- A release workflow that publishes a GitHub release from this changelog
+  whenever a version tag is pushed.
 
 ## [0.7.2] - 2026-07-23
 
@@ -109,5 +115,7 @@ causal machine learning, synthetic controls, staggered adoption event studies,
 and package backed clustered variance estimators are natural extensions and are
 not part of this release.
 
+[Unreleased]: https://github.com/drabhikroy/causality/compare/v0.7.3...HEAD
+[0.7.3]: https://github.com/drabhikroy/causality/releases/tag/v0.7.3
 [0.7.2]: https://github.com/drabhikroy/causality/releases/tag/v0.7.2
 [0.7.1]: https://github.com/drabhikroy/causality/releases/tag/v0.7.1
