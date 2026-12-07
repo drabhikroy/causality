@@ -6,6 +6,16 @@ Notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Every GitHub Action in the release workflow is pinned to a full commit, the
+  workflow can only read the repository except where it publishes, and
+  Dependabot watches the workflow actions.
+- The writing checks in `tests/test_sweeps.R` run the shared house standards
+  from `house-standards/`, the copy every app in the portfolio carries, with
+  this app's settings in `standards.config.json`. Text the app writes while it
+  runs is checked too.
+
 ## [0.7.3] - 2026-11-03
 
 ### Fixed
@@ -25,7 +35,7 @@ Notable changes to this project are recorded here. The format follows
 - The exported R script was built from the design selected in the chooser rather
   than the result on screen, and for matching it described the method instead of
   running it. Every exported script now reproduces the estimate on screen.
-- Column names written into the exported script were not escaped, so a crafted
+- Column names written into the exported script were not escaped, so a malicious
   name could have run as code when the script was sourced.
 - The written summary named the design correctly only for matching; every other
   design was labeled a comparison group over time.
@@ -75,8 +85,8 @@ never published.
   with nonequivalent groups, matched comparison, untreated control over time,
   interrupted time series, regression discontinuity, and instrumental variables.
 - Design notation in the standard O and X form, shown in the chooser and above
-  every result. A single series carries no comparison rule, and instrumental
-  variables carries a path diagram instead, since it is not a row design.
+  every result. A single series carries no comparison rule, and
+  instrumental variables carries a path diagram instead, since it is not a row design.
 - A design chooser grouped under the headings the text uses, opened from the
   sidebar and reachable at any point in a session.
 - Design detection from the shape of an uploaded file, offered as a suggestion

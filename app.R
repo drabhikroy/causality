@@ -372,9 +372,9 @@ ui <- fluidPage(
           tags$option(value = "sample", "Built in sample")
         )
       ),
-      # The file control sits outside any rendered output. Inside one, it was
-      # rebuilt each time detection changed the design, which cleared the chosen
-      # file from view while the server still held it.
+      # The file control sits outside any rendered output. Inside one, it
+      # would be rebuilt each time detection changed the design, clearing the
+      # chosen file from view while the server still held it.
       conditionalPanel("input.data_source !== 'sample'",
         div(class = "field",
           tags$label(`for` = "file", "CSV file"),
@@ -985,7 +985,7 @@ read_params <- function(design, input, src) {
     if (length(v) == 1 && is.finite(v)) v else fallback
   }
   # The caliper slider offers 0.05 to 0.5. A value sent outside that range, by a
-  # crafted request or a stale page, is held to it rather than trusted.
+  # tampered request or a stale page, is held to it rather than trusted.
   list(caliper = min(0.5, max(0.05, num(input$caliper, 0.2))),
        adopt = num(input$adopt, sample_specs$policy$adopt),
        intervention = num(input$intervention, sample_specs$series$intervention),

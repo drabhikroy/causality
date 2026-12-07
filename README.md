@@ -244,7 +244,8 @@ The test suite includes:
   independent implementation in AER, MatchIt, and base R
 - Server checks that drive uploads, malformed files, and downloads end to end
 - Contrast checks across themes and palettes
-- Writing checks for source code and generated explanations
+- Writing checks for source code and generated explanations, from the shared
+  copy in `house-standards/`
 - Browser checks for the interface, appearance controls, and notation
   diagrams
 - Application startup checks

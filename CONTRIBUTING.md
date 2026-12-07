@@ -40,9 +40,12 @@ The gate must pass before a pull request is reviewed. It runs seven suites:
   identification check warns.
 - **Contrast.** Every color pair that carries meaning is checked against WCAG
   2.2 at 4.5 to 1, in all eight theme and palette combinations.
-- **Writing sweeps.** Banned lexemes, em and en dashes, contractions, and
-  comment density, across the source and the prose the app generates at run
-  time.
+- **Writing sweeps.** The house writing standards (no em or en dashes, no
+  contractions, no blocked words, American spelling) across every file and
+  the prose the app generates at run time, plus comment density. The rules
+  live in `house-standards/`, the copy every app carries, so change them in
+  the house-standards repository; this app's settings are in
+  `standards.config.json`.
 - **DOM.** The browser code under jsdom, including the tour, the appearance
   controls, and every design notation diagram.
 - **Reference.** Each estimator, standard errors and the first stage F

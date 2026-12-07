@@ -10,13 +10,17 @@ on:
     tags:
       - "v*.*.*"
 
+# Jobs get read-only access unless one asks for more.
+permissions:
+  contents: read
+
 jobs:
   release:
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Read this version's notes from the changelog
         id: notes
@@ -46,7 +50,7 @@ jobs:
             -o "causality-${{ steps.notes.outputs.version }}.zip" "$GITHUB_REF_NAME"
 
       - name: Publish the release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           name: "Causality ${{ steps.notes.outputs.version }}"
           body_path: /tmp/release-notes.md

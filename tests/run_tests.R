@@ -49,8 +49,8 @@ if (any(grepl("Causality", page))) {
 } else {
   status <- 1; cat("FAIL  app did not serve its page\n")
 }
-# The file control must be in the static page. Inside a rendered output it was
-# rebuilt whenever the design changed and dropped the chosen file from view.
+# The file control must be in the static page. Inside a rendered output it
+# would be rebuilt whenever the design changed and drop the chosen file from view.
 if (any(grepl('id="file"', page, fixed = TRUE))) {
   cat("ok    file control is part of the static page\n")
 } else {

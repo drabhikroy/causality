@@ -30,7 +30,7 @@ upload <- function(session, path) {
 # also asserts the session is still open; checking for an empty result alone
 # would pass on a crash.
 alive <- function(session) {
-  if (session$isClosed()) stop("the session ended, which in a browser greys out the app")
+  if (session$isClosed()) stop("the session ended, which in a browser grays out the app")
 }
 
 # What the browser would send back for each rendered select is its selected

@@ -1,8 +1,10 @@
 # test_sweeps.R
-# The writing rules, enforced as a build gate. Banned words, dashes, and
-# contractions are searched across the R, the JavaScript, the CSS, and the
-# runtime generated prose. Runtime prose matters most, because a sentence the
-# interpretation engine assembles at run time is the one a reviewer reads.
+# The writing rules, enforced as a build gate. The house standards (no em or
+# en dashes, no contractions, no blocked words, American spelling) come from
+# house-standards/, the copy every app carries, with Causality's settings in
+# standards.config.json. They are applied to every source and document and to
+# the prose the interpretation engine assembles at run time, which matters
+# most, because a sentence built at run time is the one a reviewer reads.
 
 fails <- 0
 
@@ -16,49 +18,22 @@ report <- function(label, hits) {
   }
 }
 
+# Runs the shared standards and returns its findings, one per line.
+house_standards <- function(root = ".", config = NULL) {
+  args <- c("house-standards/standards.py", "--root", root)
+  if (!is.null(config)) args <- c(args, "--config", config)
+  out <- suppressWarnings(system2("python3", args, stdout = TRUE, stderr = TRUE))
+  status <- attr(out, "status")
+  if (!is.null(status) && status > 1) return(c("house-standards runner failed", out))
+  out[!grepl("^[0-9]+ findings$", out)]
+}
+
+report("house writing standards in every file", house_standards())
+
 src_files <- c("app.R", "R/causal_math.R", "R/samples.R", "R/interpret.R", "R/refute.R",
                "R/export.R", "R/modals.R", "R/roles.R",
                "www/plots.js", "www/notation.js",
                "www/app.css")
-all_text <- unlist(lapply(src_files, function(f) readLines(f, warn = FALSE)))
-
-# ---- Banned words. The full list, matched as whole words, case insensitive,
-#      catching common inflections through a suffix group. ----
-banned <- c("actionable", "aim", "align", "bolster", "commendable", "delve",
-            "drawn", "enable", "encompass", "enhance", "ensure", "equip",
-            "esteemed", "facilitate", "foster", "friendly", "functionality",
-            "grasp", "guarantee", "hone", "influence", "instrumental",
-            "intersection", "intricate", "invaluable", "journey", "landscape",
-            "leverage", "maximize", "meticulous", "multifaceted", "nuance",
-            "nuanced", "passionate", "perspective", "pivotal", "plethora",
-            "realm", "rigor", "rigorous", "robust", "sacrifice", "seamlessly",
-            "showcasing", "strengthen", "strive", "synergy", "techniques",
-            "transformative", "translate", "tweak", "utilize", "vital",
-            "wishlist")
-# CSS align properties are not the banned verb, so they are exempted. This
-# covers align-items, text-align, and align-self as they appear in the sheet.
-scan_text <- all_text
-for (css_prop in c("align-items", "text-align", "align-self", "align-content")) {
-  scan_text <- gsub(css_prop, "XXCSS", scan_text, fixed = TRUE)
-}
-# "Instrumental variables" is the fixed proper name of an econometric method,
-# not the banned adjective, so the phrase is exempted while a loose use of the
-# word on its own would still be caught.
-for (term in c("instrumental variables", "Instrumental variables",
-               "instrumental variable")) {
-  scan_text <- gsub(term, "XXIVMETHOD", scan_text, fixed = TRUE)
-}
-# The word "aim" is too short and collides with real substrings; match it and
-# other short ones only as standalone words.
-banned_hits <- character(0)
-for (w in banned) {
-  pat <- paste0("\\b", w, "(s|es|ed|ing|d|ment)?\\b")
-  found <- grep(pat, scan_text, ignore.case = TRUE, value = TRUE)
-  if (length(found) > 0) {
-    banned_hits <- c(banned_hits, paste0("[", w, "] ", trimws(substr(found, 1, 70))))
-  }
-}
-report("banned words in source", banned_hits)
 
 # ---- Comment density, per source file, held to the ten to twenty five
 #      percent range CONTRIBUTING sets. A comment line counts only if it carries
@@ -77,16 +52,6 @@ for (f in setdiff(src_files, "www/app.css")) {
     density_hits <- c(density_hits, sprintf("%s at %.0f percent", f, 100 * share))
 }
 report("comment density between ten and twenty five percent", density_hits)
-
-# ---- Dashes. No em or en dash anywhere. Hyphen minus is fine. ----
-dash_hits <- grep("\u2014|\u2013", all_text, value = TRUE)
-report("em or en dashes in source", trimws(substr(dash_hits, 1, 70)))
-
-# ---- Contractions in prose. The apostrophe rule already keeps them out of
-#      the CSS string; this checks the R and JS text a user actually sees. ----
-contraction_pat <- "\\b(it's|don't|can't|won't|you're|we're|they're|isn't|aren't|doesn't|didn't|hasn't|haven't|wouldn't|couldn't|shouldn't|that's|there's|what's|let's|i'm|i've|we've|you've)\\b"
-contraction_hits <- grep(contraction_pat, all_text, ignore.case = TRUE, value = TRUE)
-report("contractions in source", trimws(substr(contraction_hits, 1, 70)))
 
 # ---- Runtime prose. Assemble every interpretation string the engine can
 #      produce and sweep those too, since they never sit in a source line. ----
@@ -113,23 +78,16 @@ runtime_prose <- c(
   identification_check(mres)$message, identification_check(dres)$message,
   identification_check(vres)$message
 )
-# Exempt the method name here as well, so the word instrument on its own stays
-# checked while the fixed term does not trip the gate.
-for (term in c("instrumental variables", "instrumental variable")) {
-  runtime_prose <- gsub(term, "XXIVMETHOD", runtime_prose, ignore.case = TRUE)
-}
-
-rt_banned <- character(0)
-for (w in banned) {
-  pat <- paste0("\\b", w, "(s|es|ed|ing|d|ment)?\\b")
-  if (any(grepl(pat, runtime_prose, ignore.case = TRUE)))
-    rt_banned <- c(rt_banned, w)
-}
-report("banned words in runtime prose", rt_banned)
-report("dashes in runtime prose",
-       grep("\u2014|\u2013", runtime_prose, value = TRUE))
-report("contractions in runtime prose",
-       grep(contraction_pat, runtime_prose, ignore.case = TRUE, value = TRUE))
+# The runtime prose goes through the same shared standards, written to a
+# temporary folder with a config that reads it and keeps the method name
+# exempt, as the project config does.
+prose_dir <- tempfile("runtime-prose")
+dir.create(prose_dir)
+writeLines(runtime_prose, file.path(prose_dir, "runtime.txt"))
+writeLines('{"extensions": [".txt"], "allowed_terms": ["instrumental variable"]}',
+           file.path(prose_dir, "config.json"))
+report("house writing standards in runtime prose",
+       house_standards(prose_dir, file.path(prose_dir, "config.json")))
 
 cat(sprintf("\nSweeps: %d failures\n", fails))
 if (fails > 0) quit(status = 1)
