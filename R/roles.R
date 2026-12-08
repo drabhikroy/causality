@@ -20,9 +20,15 @@ DESIGN_ROLES <- list(
   did           = c(outcome = "Outcome", unit = "Unit id", time = "Time period",
                     treat = "Ever adopts, 0 or 1"),
   its           = c(outcome = "Outcome", time = "Time period"),
+  cits          = c(outcome = "Outcome", time = "Time period",
+                    treat = "The treated series, 0 or 1"),
   rdd           = c(outcome = "Outcome", running = "Running variable, the score"),
   iv            = c(outcome = "Outcome", treat = "Took the program, 0 or 1",
-                    instrument = "Instrument")
+                    instrument = "Instrument"),
+  synth         = c(outcome = "Outcome", unit = "Unit id", time = "Time period",
+                    treat = "The treated unit, 0 or 1"),
+  staggered     = c(outcome = "Outcome", unit = "Unit id", time = "Time period",
+                    first = "First period treated, 0 if never")
 )
 
 # Which built in sample goes with which design. Kept here rather than read from
@@ -30,11 +36,12 @@ DESIGN_ROLES <- list(
 DESIGNS_SPEC_KEY <- c(oneshot = "onegroup", prepost = "beforeafter1",
                       posttest_only = "twogroup", matching = "training",
                       did = "policy", its = "series", rdd = "cutoff",
-                      iv = "instrument")
+                      iv = "instrument", synth = "synthetic", cits = "comparison",
+                      staggered = "switching")
 
 # Roles whose column must hold numbers. The unit id may be text.
 NUMERIC_ROLES <- c("outcome", "pre", "post", "time", "running", "instrument",
-                   "covariates")
+                   "covariates", "first", "controls", "received")
 
 # Split a column name into lowercase word pieces, so that matching works on
 # whole words. Substrings mislead: age_years contains the letters of year.
@@ -66,6 +73,8 @@ INSTR_WORDS <- c("instrument", "distance", "lottery", "assigned", "encouragement
                  "draft", "offer", "eligible")
 PRE_WORDS <- c("before", "pre", "baseline", "pretest", "t1")
 POST_WORDS <- c("after", "post", "followup", "posttest", "t2")
+FIRST_WORDS <- c("first", "adopt", "adopted", "adoption", "start", "started",
+                 "cohort", "wave", "onset", "g")
 
 # A first guess at each role. When a file uses the sample names, those win, so
 # the shipped example files map exactly. Otherwise the guess goes by column
@@ -108,6 +117,10 @@ guess_roles <- function(df, design) {
     txt <- setdiff(nm, num)
     fill("unit", pick(c(by_word(nm, UNIT_WORDS), txt)))
   }
+  if ("first" %in% roles) {
+    whole <- num[vapply(num, function(c) is_whole(df[[c]]), logical(1))]
+    fill("first", pick(by_word(whole, FIRST_WORDS)))
+  }
   if ("running" %in% roles) fill("running", pick(c(by_word(cont, SCORE_WORDS), cont)))
   if ("instrument" %in% roles) fill("instrument", pick(c(by_word(num, INSTR_WORDS), rev(cont))))
   if ("pre" %in% roles) fill("pre", pick(c(by_word(cont, PRE_WORDS), cont)))
@@ -120,6 +133,17 @@ guess_roles <- function(df, design) {
   out
 }
 
+# A unit that never adopts is often left blank in a first treated column
+# rather than given a zero. Both mean the same thing, so blanks become zeros
+# before validation, which would otherwise set those units aside as missing.
+prepare_frame <- function(design, df, spec) {
+  if (identical(design, "staggered") && !is.null(spec$first) &&
+      spec$first %in% names(df) && is.numeric(df[[spec$first]])) {
+    df[[spec$first]][is.na(df[[spec$first]])] <- 0
+  }
+  df
+}
+
 # Check a finished result before it is read or shown. Some failures only show
 # after estimation: matching can find no pair inside the caliper, which leaves
 # the effect undefined. Caught here, that becomes a sentence the person can act
@@ -129,7 +153,8 @@ result_problem <- function(res) {
     return("No served person found a close enough match, so there is no effect to estimate. Widen the caliper, or check that the two groups overlap on the chosen traits.")
   est <- switch(res$design, oneshot = res$mean, prepost = res$est,
                 posttest_only = res$est, matching = res$att, did = res$did,
-                its = res$level, rdd = res$jump, iv = res$late)
+                its = res$level, cits = res$level, rdd = res$jump, iv = res$late,
+                synth = res$att, staggered = res$att)
   if (is.null(est) || length(est) != 1 || !is.finite(est))
     return("The data did not support an estimate for this design. Check the column choices and that each group has enough data.")
   NULL
@@ -179,7 +204,7 @@ validate_roles <- function(df, design, spec, params = list()) {
     n1 <- sum(tv == 1); n0 <- sum(tv == 0)
     # Before and after counts units, not rows, and has its own check below that
     # says so; a row count worded as people would misdescribe a panel of sites.
-    if (design != "did" && (n1 < 2 || n0 < 2))
+    if (!design %in% c("did", "synth", "cits") && (n1 < 2 || n0 < 2))
       return("Both groups need at least two people: some coded 1 and some coded 0.")
   }
 
@@ -213,8 +238,18 @@ validate_roles <- function(df, design, spec, params = list()) {
       a <- params$intervention
       tt <- d[[spec$time]]
       if (is.null(a) || !is.finite(a)) "Enter the period when the program began."
-      else if (sum(tt < a) < 3 || sum(tt >= a) < 3)
+      else if (sum(unique(tt) < a) < 3 || sum(unique(tt) >= a) < 3)
         sprintf("The interruption at %s needs at least three periods on each side of it.", format(a))
+    },
+    cits = {
+      a <- params$intervention
+      tt <- d[[spec$time]]
+      t1 <- unique(tt[d[[spec$treat]] == 1]); t0 <- unique(tt[d[[spec$treat]] == 0])
+      if (is.null(a) || !is.finite(a)) "Enter the period when the program began."
+      else if (!length(t1) || !length(t0))
+        sprintf("The column %s must mark the treated series with 1 and the comparison series with 0, and both must be present.", spec$treat)
+      else if (sum(t1 < a) < 3 || sum(t1 >= a) < 3 || sum(t0 < a) < 3 || sum(t0 >= a) < 3)
+        sprintf("The interruption at %s needs at least three periods on each side of it in both series.", format(a))
     },
     rdd = {
       ct <- params$cutoff
@@ -237,6 +272,49 @@ validate_roles <- function(df, design, spec, params = list()) {
       z <- d[[spec$instrument]]
       if (length(unique(z)) < 2) "The instrument has the same value for everyone, so it cannot move take up."
       else if (nrow(d) < 10) "At least ten observations are needed."
+    },
+    synth = {
+      dup <- dup_unit_period(d, spec$unit, spec$time)
+      if (!is.null(dup)) return(dup)
+      a <- params$adopt
+      tt <- d[[spec$time]]
+      units1 <- unique(d[[spec$unit]][d[[spec$treat]] == 1])
+      units0 <- unique(d[[spec$unit]][d[[spec$treat]] == 0])
+      flips <- tapply(d[[spec$treat]], d[[spec$unit]], function(v) length(unique(v)) > 1)
+      if (is.null(a) || !is.finite(a)) "Enter the period when the treated unit adopted."
+      else if (any(flips))
+        sprintf("The column %s changes value within unit %s. It should mark the treated unit on every one of its rows.",
+                spec$treat, names(flips)[which(flips)[1]])
+      else if (length(units1) != 1)
+        sprintf("Synthetic control needs exactly one treated unit, and %d are marked. With several, try switching replications.", length(units1))
+      else if (length(units0) < 2) "At least two untreated units are needed to build a blend from."
+      else if (sum(unique(tt) < a) < 3 || sum(unique(tt) >= a) < 1)
+        sprintf("The adoption period %s needs at least three periods before it and one at or after it in the data.", format(a))
+    },
+    staggered = {
+      dup <- dup_unit_period(d, spec$unit, spec$time)
+      if (!is.null(dup)) return(dup)
+      gcol <- d[[spec$first]]
+      flips <- tapply(gcol, d[[spec$unit]], function(v) length(unique(v)) > 1)
+      tt <- d[[spec$time]]
+      waves <- setdiff(unique(gcol[gcol > min(tt) & gcol <= max(tt)]), 0)
+      if (any(flips))
+        sprintf("The column %s changes value within unit %s. It should hold the same first treated period on every row of a unit.",
+                spec$first, names(flips)[which(flips)[1]])
+      else if (any(gcol < 0)) sprintf("The column %s holds negative values. Use 0 for a unit that never adopts.", spec$first)
+      else if (length(waves) == 0)
+        sprintf("No unit in %s adopts after the first period and within the data, so there is no before and after to compare.", spec$first)
+      else if (length(unique(d[[spec$unit]])) < 4) "At least four units are needed."
     }
   )
+}
+
+# A panel design reads one value per unit per period. Two rows for the same
+# pair would leave the estimator to keep one of them without saying which.
+dup_unit_period <- function(d, unit_col, time_col) {
+  key <- paste(d[[unit_col]], d[[time_col]], sep = "\r")
+  if (!anyDuplicated(key)) return(NULL)
+  i <- which(duplicated(key))[1]
+  sprintf("Unit %s has more than one row for period %s. These designs need one row per unit and period; average or remove the extra rows first.",
+          d[[unit_col]][i], d[[time_col]][i])
 }

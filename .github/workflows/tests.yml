@@ -1,0 +1,75 @@
+# Runs every suite on every push and pull request, so a change that breaks an
+# estimator, a reading, the contrast of a palette, the browser code, or the
+# house writing standard is caught before it reaches a release.
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# Nothing in this workflow writes back to the repository.
+permissions:
+  contents: read
+
+# Every action is pinned to a full commit rather than a tag. A tag can be
+# moved to different code after the fact, and an action runs with this
+# repository's token. The version comment beside each pin is what
+# Dependabot reads and updates.
+jobs:
+  suites:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The writing standard needs nothing but Python, so it runs first and
+      # a contributor hears about a blocked word in seconds.
+      - name: House writing standard
+        run: python3 house-standards/standards.py
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 20
+
+      - uses: r-lib/actions/setup-r@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2.14.0
+        with:
+          r-version: release
+
+      # The app needs the first group. The reference suite needs the
+      # packages it checks the estimators against, and the server suite
+      # needs the optional readers so other file formats are tested. The
+      # feature suite parses the Word report with xml2, and the reference
+      # suite checks the Bayes factor against BayesFactor.
+      - uses: r-lib/actions/setup-r-dependencies@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2.14.0
+        with:
+          packages: |
+            any::shiny
+            any::bslib
+            any::dplyr
+            any::tidyr
+            any::purrr
+            any::readr
+            any::tibble
+            any::jsonlite
+            any::curl
+            any::readxl
+            any::haven
+            any::AER
+            any::MatchIt
+            any::sandwich
+            any::lmtest
+            any::quadprog
+            any::nlme
+            any::xml2
+            any::BayesFactor
+
+      - name: Install the browser test harness
+        run: |
+          cd tests
+          npm install
+
+      - name: Every suite, then a live boot of the app
+        run: Rscript tests/run_tests.R

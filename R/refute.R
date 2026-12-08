@@ -12,7 +12,7 @@
 
 run_placebo <- function(design, df, spec, real_effect, B = 200,
                         intervention = NULL, cutoff = NULL) {
-  set.seed(20260722)
+  local_seed(20260722)
   pe <- switch(design,
     matching = function(d) {
       d[[spec$treat]] <- sample(d[[spec$treat]])

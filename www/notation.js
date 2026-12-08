@@ -1,14 +1,14 @@
-/* Required Notice: Copyright Abhik Roy
-   PolyForm Noncommercial License 1.0.0. See LICENSE.md.
-
-   notation.js
+/* notation.js
    The design notation from Shadish, Cook, and Campbell, rendered as SVG. Each row
    is a group, time runs left to right, O marks an observation, X marks the
    treatment, and NR marks that the groups were not formed by random assignment.
    A dashed rule between the rows carries the same meaning it does in the book:
    the two groups are nonequivalent. This is the honest picture of what each
    design in the app actually is, so it sits at the top of the results and
-   inside the design picker rather than a decorative chart. */
+   inside the design picker rather than a decorative chart.
+
+   Copyright Abhik Roy. Released under the PolyForm Noncommercial License
+   1.0.0. See LICENSE.md. */
 
 (function () {
   var NS = 'http://www.w3.org/2000/svg';
@@ -28,7 +28,8 @@
   function ivDiagram(compact) {
     var W = 300, H = compact ? 96 : 120;
     var svg = e('svg', { viewBox: '0 0 ' + W + ' ' + H, width: '100%',
-      height: H, role: 'img' });
+      height: H, role: 'img',
+      'data-caption': 'An instrument that moves the program and reaches the outcome only through it' });
     svg.appendChild(e('title', {}, 'Instrument Z moves program D, which moves outcome Y; confounder U pushes on D and Y'));
     var midY = H - (compact ? 28 : 36);
     var xZ = 34, xD = 150, xY = 266, yU = compact ? 20 : 26;
@@ -57,20 +58,20 @@
     arrow(xZ + 15, midY, xD - 15, midY, tok('--treat'));
     arrow(xD + 15, midY, xY - 15, midY, tok('--treat'));
     // U down to D and Y, dashed because it is unmeasured.
-    arrow(xD, yU + 15, xD, midY - 15, tok('--m'), true);
-    arrow(xD + 8, yU + 12, xY - 6, midY - 14, tok('--m'), true);
+    var xU = (xD + xY) / 2;
+    arrow(xU - 11, yU + 11, xD + 6, midY - 9, tok('--m'), true);
+    arrow(xU + 11, yU + 11, xY - 6, midY - 9, tok('--m'), true);
     node(xZ, midY, 'Z', tok('--accent'));
     node(xD, midY, 'D', tok('--treat'));
     node(xY, midY, 'Y', tok('--treat'));
-    node(xD + ((xY - xD) / 2), yU, 'U', tok('--m'));
+    node(xU, yU, 'U', tok('--m'));
 
     if (!compact) {
-      svg.appendChild(e('text', { x: xZ, y: H - 6, fill: tok('--m'),
-        'font-size': 10, 'font-family': tok('--ff-body') }, 'Z instrument'));
-      svg.appendChild(e('text', { x: xD - 10, y: H - 6, fill: tok('--m'),
-        'font-size': 10, 'font-family': tok('--ff-body') }, 'D program'));
-      svg.appendChild(e('text', { x: xY - 12, y: H - 6, fill: tok('--m'),
-        'font-size': 10, 'font-family': tok('--ff-body') }, 'Y outcome'));
+      [[xZ, 'Z instrument'], [xD, 'D program'], [xY, 'Y outcome']].forEach(function (l) {
+        svg.appendChild(e('text', { x: l[0], y: H - 6, fill: tok('--m'),
+          'text-anchor': 'middle', 'font-size': 10,
+          'font-family': tok('--ff-body') }, l[1]));
+      });
     }
     return svg;
   }
@@ -110,6 +111,15 @@
         { tag: '', cells: ['O', 'O', 'O', 'O', 'X', 'O', 'O', 'O', 'O'], treated: true }
       ];
       caption = 'One series, interrupted at a known time';
+    } else if (kind === 'cits') {
+      // Interrupted time series with a nonequivalent comparison series: the
+      // same long run of readings in a second series that never gets the
+      // program, set below a dashed rule because the two are nonequivalent.
+      rows = [
+        { tag: '', cells: ['O', 'O', 'O', 'O', 'X', 'O', 'O', 'O', 'O'], treated: true },
+        { tag: '', cells: ['O', 'O', 'O', 'O', '', 'O', 'O', 'O', 'O'], treated: false }
+      ];
+      caption = 'Two series, one interrupted, the other for comparison';
     } else if (kind === 'rdd') {
       // Regression discontinuity: assignment by a cutoff. C marks the cutoff
       // based assignment; the treated row sits above the threshold.
@@ -124,6 +134,23 @@
     } else if (kind === 'prepost') {
       rows = [{ tag: '', cells: ['O', 'X', 'O'], treated: true }];
       caption = 'One group, observed before and after';
+    } else if (kind === 'synth') {
+      // A single treated unit over time against a synthetic comparison built
+      // from many untreated units, marked S for synthetic.
+      rows = [
+        { tag: '', cells: ['O', 'O', 'O', 'X', 'O', 'O', 'O'], treated: true },
+        { tag: 'S', cells: ['O', 'O', 'O', '', 'O', 'O', 'O'], treated: false }
+      ];
+      caption = 'One treated unit against a synthetic blend of untreated units';
+    } else if (kind === 'staggered') {
+      // Switching replications: the treatment arrives at different times in
+      // different groups, with one group left untreated throughout.
+      rows = [
+        { tag: 'NR', cells: ['O', 'O', 'X', 'O', 'O', 'O', 'O'], treated: true },
+        { tag: 'NR', cells: ['O', 'O', 'O', 'O', 'X', 'O', 'O'], treated: true },
+        { tag: 'NR', cells: ['O', 'O', 'O', 'O', 'O', 'O', 'O'], treated: false }
+      ];
+      caption = 'Treatment arriving at different times, one group never treated';
     } else {
       // Two nonequivalent groups, each observed once after, no pretest.
       rows = [
@@ -137,58 +164,60 @@
     var cw = compact ? 26 : 34;         // column width
     var rh = compact ? 34 : 42;         // row height
     var padL = compact ? 30 : 40;       // room for the NR tag
-    var padT = compact ? 10 : 16;
-    var W = padL + cols * cw + 14;
-    var H = padT + rows.length * rh + (compact ? 8 : 26);
+    var padT = compact ? 10 : 12;
+    // The full size diagram is laid out symmetrically: the glyph columns sit
+    // in the middle of the drawing, with the same margin on the right as the
+    // tag column takes on the left, so the O and X glyphs line up with the
+    // center of whatever holds them. The caption is set in HTML below the
+    // drawing by paint, where it can be centered and can wrap. The compact
+    // form in the sidebar card stays flush left, like the text around it.
+    var gridW = cols * cw;
+    var x0 = padL;
+    var W = compact ? padL + gridW + 14 : gridW + 2 * padL;
+    var H = padT + rows.length * rh + (compact ? 8 : 4);
 
     var svg = e('svg', { viewBox: '0 0 ' + W + ' ' + H, width: '100%',
-      height: H, role: 'img' });
+      height: H, role: 'img', 'data-caption': caption,
+      preserveAspectRatio: compact ? 'xMinYMid meet' : 'xMidYMid meet' });
     svg.appendChild(e('title', {}, 'Design notation: ' + caption));
 
     rows.forEach(function (row, ri) {
       var cy = padT + ri * rh + rh / 2;
-      // The NR tag.
+      // The NR tag, set flush against the first column.
       svg.appendChild(e('text', {
-        x: 4, y: cy + 4, fill: tok('--m'),
+        x: x0 - 8, y: cy + 4, fill: tok('--m'), 'text-anchor': 'end',
         'font-size': compact ? 10 : 12, 'font-family': tok('--ff-mono')
       }, row.tag));
       row.cells.forEach(function (c, ci) {
         if (!c) return;
-        var cx = padL + ci * cw + cw / 2;
+        var cx = x0 + ci * cw + cw / 2;
         var color = row.treated ? tok('--treat') : tok('--compare');
         if (c === 'X') {
           // X is the treatment, set heavier and in the treated hue.
           svg.appendChild(e('text', {
             x: cx, y: cy + (compact ? 5 : 6), 'text-anchor': 'middle',
-            fill: tok('--treat'), 'font-weight': 700,
+            fill: tok('--treat'), 'font-weight': 700, 'data-glyph': 'X',
             'font-size': compact ? 16 : 20, 'font-family': tok('--ff-mono')
           }, 'X'));
         } else {
           svg.appendChild(e('text', {
             x: cx, y: cy + (compact ? 5 : 6), 'text-anchor': 'middle',
-            fill: color, 'font-size': compact ? 15 : 19,
+            fill: color, 'font-size': compact ? 15 : 19, 'data-glyph': 'O',
             'font-family': tok('--ff-mono')
           }, 'O'));
         }
       });
     });
 
-    // The dashed rule between the two rows: nonequivalent groups. A single
+    // A dashed rule between each pair of rows: nonequivalent groups. A single
     // series has no second row and so no rule, which is itself the point: an
     // interrupted time series has no comparison group to separate from.
-    if (rows.length > 1) {
-      var midY = padT + rh;
+    for (var r = 1; r < rows.length; r++) {
+      var midY = padT + r * rh;
       svg.appendChild(e('line', {
-        x1: padL - 6, y1: midY, x2: padL + cols * cw, y2: midY,
+        x1: x0 + 4, y1: midY, x2: x0 + gridW - 4, y2: midY,
         stroke: tok('--br'), 'stroke-width': 1.5, 'stroke-dasharray': '4 4'
       }));
-    }
-
-    if (!compact) {
-      svg.appendChild(e('text', {
-        x: padL, y: H - 8, fill: tok('--m'),
-        'font-size': 11, 'font-family': tok('--ff-body')
-      }, caption));
     }
     return svg;
   }
@@ -197,18 +226,28 @@
   // called as often as we like, including from a mutation observer, without
   // ever looping: once a host holds an svg it is skipped. repaint clears first,
   // for when the palette changed and the glyph colors must be redrawn.
+  function fill(host) {
+    var compact = host.hasAttribute('data-compact');
+    var svg = diagram(host.getAttribute('data-notation'), { compact: compact });
+    host.appendChild(svg);
+    var cap = svg.getAttribute('data-caption');
+    if (!compact && cap) {
+      var d = document.createElement('div');
+      d.className = 'notation-caption';
+      d.textContent = cap;
+      host.appendChild(d);
+    }
+  }
   function paint() {
     document.querySelectorAll('[data-notation]').forEach(function (host) {
       if (host.querySelector('svg')) return;
-      host.appendChild(diagram(host.getAttribute('data-notation'),
-        { compact: host.hasAttribute('data-compact') }));
+      fill(host);
     });
   }
   function repaint() {
     document.querySelectorAll('[data-notation]').forEach(function (host) {
       host.innerHTML = '';
-      host.appendChild(diagram(host.getAttribute('data-notation'),
-        { compact: host.hasAttribute('data-compact') }));
+      fill(host);
     });
   }
 

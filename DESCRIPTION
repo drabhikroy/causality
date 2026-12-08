@@ -1,0 +1,41 @@
+Package: causality
+Title: Quasi-Experimental Analysis Without Random Assignment
+Version: 1.0.0
+Authors@R:
+    person("Abhik", "Roy", role = c("aut", "cre"),
+           comment = c(ORCID = "0000-0002-7085-8964"))
+Description: A Shiny application for estimating whether a program, policy,
+    or change caused a difference in an outcome when random assignment was
+    not possible. Ten designs from Shadish, Cook, and Campbell are
+    implemented in base R and dplyr: one group posttest only, one group
+    pretest posttest, posttest only with nonequivalent groups, matched
+    comparison with Rosenbaum bounds, an untreated control group over time
+    with clustered errors, interrupted time series with Newey and West
+    errors, synthetic control with placebos in space, switching
+    replications by the method of Callaway and Sant'Anna, regression
+    discontinuity with a data driven bandwidth and a density test, and
+    instrumental variables. Each result reports a standardized effect, a
+    Bayes factor, and a credible interval, and tests the assumption its
+    design rests on. All computation is local.
+License: file LICENSE.md
+Encoding: UTF-8
+Depends:
+    R (>= 4.1)
+Imports:
+    bslib,
+    dplyr,
+    jsonlite,
+    purrr,
+    readr,
+    shiny,
+    tibble,
+    tidyr
+Suggests:
+    curl,
+    haven,
+    readxl,
+    AER,
+    MatchIt,
+    sandwich,
+    lmtest,
+    quadprog

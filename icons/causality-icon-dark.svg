@@ -4,7 +4,7 @@
   <rect width="48" height="48" rx="7" fill="#14161c"/>
 
   <g font-family="'IBM Plex Mono', ui-monospace, monospace" font-weight="600">
-    <text x="7"  y="19" font-size="12" fill="#5aa9e6">O</text>
+    <text x="7"  y="19" font-size="12" fill="#e8833a">O</text>
     <text x="20" y="20" font-size="15" fill="#e8833a">X</text>
     <text x="34" y="19" font-size="12" fill="#e8833a">O</text>
 

@@ -34,9 +34,25 @@
     "*package-lock.json",
     "*.min.js",
     "renv/*",
-    "*.Rproj"
+    "*.Rproj",
+    "www/fonts/*"
   ],
   "allowed_terms": [
-    "instrumental variable"
+    "instrumental variable",
+    "doubly robust"
+  ],
+  "technical": [
+    {
+      "token": "perspective",
+      "extensions": [
+        ".css"
+      ]
+    }
+  ],
+  "spelling_technical": [
+    "haven_labelled"
+  ],
+  "proper_nouns": [
+    "Sant'Anna"
   ]
 }

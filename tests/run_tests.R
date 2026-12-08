@@ -20,13 +20,14 @@ run_r("tests/test_contrast.R")
 run_r("tests/test_sweeps.R")
 run_r("tests/test_server.R")
 run_r("tests/test_reference.R")
+run_r("tests/test_features.R")
 
 cat("\n=== tests/test_dom.js ===\n")
 if (system2("node", "tests/test_dom.js", stdout = "", stderr = "") != 0) status <- 1
 
-# ---- Live boot. Start the app on a port, poll until it answers, confirm the
-#      page carries the app name, then stop it. This is the smoke test that a
-#      static check cannot give. ----
+# Live boot. Start the app on a port, poll until it answers, confirm the page
+# carries the app name, then stop it. This is the smoke test that a static
+# check cannot give.
 cat("\n=== live server smoke test ===\n")
 port <- 7799
 proc <- system2("Rscript",
@@ -55,6 +56,19 @@ if (any(grepl('id="file"', page, fixed = TRUE))) {
   cat("ok    file control is part of the static page\n")
 } else {
   status <- 1; cat("FAIL  file control missing from the static page\n")
+}
+# The Start screen is the page the app opens on, and it must carry its three
+# ways in.
+if (sum(grepl('class="way"', page, fixed = TRUE)) == 3) {
+  cat("ok    the Start screen offers its three ways in\n")
+} else {
+  status <- 1; cat("FAIL  the Start screen is missing a way in\n")
+}
+# The page must ask no other server for anything, fonts included.
+if (!any(grepl("fonts.googleapis|https://cdn", page))) {
+  cat("ok    the page loads nothing from another server\n")
+} else {
+  status <- 1; cat("FAIL  the page asks another server for a resource\n")
 }
 # Stop the background R process holding the port.
 system2("pkill", c("-f", sprintf("port=%d", port)), stdout = FALSE, stderr = FALSE)

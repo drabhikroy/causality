@@ -4,17 +4,100 @@ Notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.0.0] - 2026-12-08
+
+Causality 1.0.0 is the first full release: eleven quasi-experimental designs,
+evidence reported without p values, and a simpler way in for anyone who has
+never run one of these analyses before.
+
+### Added
+
+- Interrupted time series with a comparison series, which removes events both
+  series shared at the interruption.
+- Optional parts under the settings: unit traits for a doubly robust control
+  group over time, controls for an instrument, a fuzzy cutoff for regression
+  discontinuity, and subgroups for six designs.
+- A Plan view that works out the smallest detectable effect, the size needed,
+  and a curve of power against size for every design, and checks them by
+  simulation with the app's own estimators.
+- Word and HTML reports with every figure on screen.
+- A Start screen with three ways in: a worked example for every design, your
+  own file, or a design finder that asks how the study was run and suggests the
+  design that fits it.
+- Synthetic control, which builds a weighted blend of untreated units to stand
+  in for one treated unit, with placebo runs for every untreated unit.
+- Switching replications, for units that adopt at different times, estimated
+  wave by wave against units not yet treated after Callaway and Sant'Anna, with
+  an event study and the ordinary two way fixed effects estimate shown crossed
+  out beside it.
+- Evidence without p values. Every result now reports its standardized size, a
+  Bayes factor for an effect against none, and a credible range, with a note
+  whenever the verdict depends on the prior.
+- A wild cluster bootstrap interval for the untreated control group over time,
+  which holds its coverage with as few as six units.
+- Interrupted time series errors that carry over from one period to the next,
+  fit by restricted maximum likelihood with Satterthwaite degrees of freedom.
+  In series of 24 to 96 periods its intervals cover the truth 91 to 95 percent
+  of the time, where Newey and West errors covered 76 to 86 percent.
+- For regression discontinuity, a window chosen from the data by the Imbens and
+  Kalyanaraman rule, a bias corrected interval taken from a coverage
+  tuned window, a figure of the estimate across six window widths, and the
+  McCrary density test for sorting at the cutoff.
+- Matching now adjusts for the matching traits within the matched pairs and
+  clusters errors on the pair. Sensitivity bounds test a harmful effect in its
+  own direction.
+- Instrumental variables report heteroskedasticity consistent errors, an effective
+  first stage F, and the Anderson and Rubin interval, which keeps its coverage
+  however weak the instrument.
+- A validation study, tests/validation_study.R, that measures the coverage of
+  every interval against data with a known effect. The results are in
+  docs/VALIDATION.md.
+- Every figure saves as an SVG or a PNG, with axes a reader can use away from
+  the app.
+- Excel, SPSS, Stata, SAS, and tab separated files, alongside CSV.
+- Help, grouped by situation, with a Show me button that walks through the
+  parts of the screen an answer is about, and an About section with the
+  version, license, and a link to the latest release.
+- Settings with light and dark modes and five color settings, deuteranopia and
+  protanopia now separate, each checked for contrast and for separation under
+  simulated color vision.
+- A local model setup in three steps: use Ollama installed on the computer or
+  let the app download it into its own folder, check the computer with
+  permission to see which models fit, then download, choose, or remove a model.
+  The answer appears beneath the computed reading, labeled with the model.
+- Fonts that ship with the app, so opening it contacts no font service.
+
+### Security
+
+- Column names from an uploaded file were turned into model formulas as text,
+  so a header written as R code could run when matching or the before and after
+  design was estimated. Formulas are now built from symbols, and an exported
+  script builds them the same way, so a column name is only ever read as a
+  name. Tests try both attacks.
+- R data files are refused, since they can carry code that runs when opened.
+- The controls that download, start, or remove the local model act only for
+  someone at the computer running the app.
+- Releases are created as drafts and published by hand.
 
 ### Changed
 
-- Every GitHub Action in the release workflow is pinned to a full commit, the
-  workflow can only read the repository except where it publishes, and
-  Dependabot watches the workflow actions.
-- The writing checks in `tests/test_sweeps.R` run the shared house standards
-  from `house-standards/`, the copy every app in the portfolio carries, with
-  this app's settings in `standards.config.json`. Text the app writes while it
-  runs is checked too.
+- A result now reads from top to bottom in titled sections, from whether the
+  design holds up to ways to go further, with more room around each part and
+  figures at full width. The reports and downloads sit together in a Save this
+  result row just below the answer.
+- The sidebar has more space between its steps and stays in view while a long
+  result scrolls.
+- The Worked examples tiles on the Start screen are all the same size.
+- The Show me ring moves more slowly, and around a large part of the screen it
+  shows a single steady ring in place of several moving ones.
+- The app mark in the header no longer overflows its space, and its treated row
+  uses the same orange as the notation elsewhere in the app.
+- The interface is rebuilt on Bootstrap 5, with a header shared with the other
+  apps in this family: Local models, then Help and Settings.
+- Two stage least squares works through a QR decomposition rather than an n
+  by n matrix, so instrumental variables runs on large files.
+- Every GitHub Action is pinned to a full commit, Dependabot watches them, and
+  a test workflow runs every suite on each push.
 
 ## [0.7.3] - 2026-11-03
 
@@ -125,7 +208,7 @@ causal machine learning, synthetic controls, staggered adoption event studies,
 and package backed clustered variance estimators are natural extensions and are
 not part of this release.
 
-[Unreleased]: https://github.com/drabhikroy/causality/compare/v0.7.3...HEAD
+[1.0.0]: https://github.com/drabhikroy/causality/releases/tag/v1.0.0
 [0.7.3]: https://github.com/drabhikroy/causality/releases/tag/v0.7.3
 [0.7.2]: https://github.com/drabhikroy/causality/releases/tag/v0.7.2
 [0.7.1]: https://github.com/drabhikroy/causality/releases/tag/v0.7.1

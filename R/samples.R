@@ -2,17 +2,15 @@
 # PolyForm Noncommercial License 1.0.0. See LICENSE.md.
 
 # samples.R
-# Two built in datasets, each with a true effect the app should recover so a
-# reviewer can check the arithmetic against a known answer. Both are seeded so
-# every launch shows the same numbers.
+# One built in dataset per design, each with a true effect the app should
+# recover so a reviewer can check the arithmetic against a known answer. All
+# are seeded so every launch shows the same numbers.
 
 library(dplyr)
 library(tidyr)
 library(purrr)
 
-# ---------------------------------------------------------------------------
 # Matching sample: a workplace training program
-# ---------------------------------------------------------------------------
 
 # A voluntary skills course. People who enroll differ from those who do not
 # on traits that also move the outcome, which is exactly the confounding a
@@ -20,7 +18,7 @@ library(purrr)
 # the served group is +4.0 points; a raw difference of means will read much
 # higher because higher tenure and prior score people enroll more.
 make_training_sample <- function(n = 700, seed = 4105) {
-  set.seed(seed)
+  local_seed(seed)
   tenure <- round(rgamma(n, shape = 2, scale = 3), 1)
   prior_score <- round(rnorm(n, 68, 11))
   age <- round(rnorm(n, 40, 9))
@@ -45,9 +43,7 @@ make_training_sample <- function(n = 700, seed = 4105) {
   )
 }
 
-# ---------------------------------------------------------------------------
 # Difference in differences sample: a policy rollout across sites
-# ---------------------------------------------------------------------------
 
 # Twenty clinics report a monthly wait time for two years. Eight adopt a new
 # scheduling system at month 13; twelve never do. The planted true effect is
@@ -55,7 +51,7 @@ make_training_sample <- function(n = 700, seed = 4105) {
 # to parallel by design, so the parallel paths check should pass.
 make_policy_sample <- function(n_treated = 8, n_control = 12,
                                months = 24, adopt = 13, seed = 7224) {
-  set.seed(seed)
+  local_seed(seed)
   sites <- tibble(
     site_id = sprintf("Clinic %02d", seq_len(n_treated + n_control)),
     adopts = c(rep(1L, n_treated), rep(0L, n_control)),
@@ -82,15 +78,13 @@ make_policy_sample <- function(n_treated = 8, n_control = 12,
   grid
 }
 
-# CSV shape hints shown in the upload help, kept next to the generators so
-# they never drift from the columns the samples actually carry.
 # One series over a year of weeks, with a triage change at week 27 that drops
 # the level by 18 visits and leaves the trend unchanged. A little noise keeps
 # it from looking synthetic. Seasonality is kept small on purpose, because the
 # segmented model the app fits has no seasonal term, and a teaching sample
 # should let that model recover the effect it advertises.
 make_series_sample <- function(weeks = 52, intervention = 27, seed = 7000) {
-  set.seed(seed)
+  local_seed(seed)
   wk <- 1:weeks
   base <- 240 - 0.4 * wk                       # slow decline over the year
   effect <- ifelse(wk >= intervention, -18, 0) # planted level drop
@@ -101,11 +95,11 @@ make_series_sample <- function(weeks = 52, intervention = 27, seed = 7000) {
 # Students with an entrance score; a scholarship goes to those at or above 60.
 # The outcome jumps by 0.35 grade points right at the cutoff, on top of a
 # gentle upward relationship between score and later grades.
-make_cutoff_sample <- function(n = 600, cutoff = 60, seed = 9310) {
-  set.seed(seed)
+make_cutoff_sample <- function(n = 1000, cutoff = 60, seed = 9310) {
+  local_seed(seed)
   score <- pmin(100, pmax(20, rnorm(n, 62, 14)))
   above <- as.integer(score >= cutoff)
-  gpa <- 1.6 + 0.02 * (score - cutoff) + 0.35 * above + rnorm(n, 0, 0.35)
+  gpa <- 1.6 + 0.02 * (score - cutoff) + 0.35 * above + rnorm(n, 0, 0.2)
   gpa <- pmin(4, pmax(0, gpa))
   tibble::tibble(entrance_score = round(score, 1),
                  scholarship = above,
@@ -119,7 +113,7 @@ make_cutoff_sample <- function(n = 600, cutoff = 60, seed = 9310) {
 # usable instrument. Ordinary least squares reads high; the instrument recovers
 # the planted effect.
 make_instrument_sample <- function(n = 800, seed = 3812) {
-  set.seed(seed)
+  local_seed(seed)
   motivation <- rnorm(n)                          # unobserved confounder
   distance <- runif(n, 0, 10)                     # the instrument, in miles
   # Enrollment rises with motivation and falls with distance.
@@ -138,14 +132,14 @@ make_instrument_sample <- function(n = 800, seed = 3812) {
 # A one group after only sample: wellbeing ratings with no before and no
 # comparison. Nothing here identifies an effect; the mean is all there is.
 make_onegroup_sample <- function(n = 200, seed = 6120) {
-  set.seed(seed)
+  local_seed(seed)
   tibble::tibble(wellbeing = round(pmin(100, pmax(0, rnorm(n, 68, 12))), 1))
 }
 
 # A one class before and after sample. Scores rise by about six points across
 # the term, a rise the design cannot pin on the unit rather than on growth.
 make_beforeafter1_sample <- function(n = 30, seed = 4470) {
-  set.seed(seed)
+  local_seed(seed)
   before <- round(pmin(100, pmax(0, rnorm(n, 62, 9))), 1)
   after <- round(pmin(100, pmax(0, before + 6 + rnorm(n, 0, 4))), 1)
   tibble::tibble(score_before = before, score_after = after)
@@ -154,13 +148,66 @@ make_beforeafter1_sample <- function(n = 30, seed = 4470) {
 # A two group after only sample: workshop attendees rate confidence higher, but
 # part of the eight point gap is that more confident people chose to attend.
 make_twogroup_sample <- function(n = 200, seed = 8890) {
-  set.seed(seed)
+  local_seed(seed)
   attended <- rbinom(n, 1, 0.5)
   # Attendees are a touch more confident to begin with, which the after only
   # design cannot separate from the workshop itself.
   base <- rnorm(n, 60, 10) + 3 * attended
   confidence <- round(pmin(100, pmax(0, base + 5 * attended + rnorm(n, 0, 6))), 1)
   tibble::tibble(confidence = confidence, attended = attended)
+}
+
+# A synthetic control sample. Sixteen counties report respiratory clinic
+# visits per ten thousand residents over thirty two quarters. One county, the
+# treated one, is built as a blend of three of the others plus a little noise,
+# so a synthetic version of it exists in the donor pool, and it bans smoking
+# in public venues at quarter twenty five. The planted effect is a drop of six
+# visits from that quarter on.
+make_synth_sample <- function(donors = 16, quarters = 32, adopt = 25, seed = 5150) {
+  local_seed(seed)
+  tq <- seq_len(quarters)
+  # Each county follows its own level and its own response to a shared
+  # slow trend and a shared cycle, the factor structure synthetic control is
+  # designed for.
+  level <- rnorm(donors, 80, 9)
+  load <- runif(donors, 0.5, 1.5)
+  common <- -0.35 * tq + 3 * sin(2 * pi * tq / 8)
+  Y0 <- sapply(seq_len(donors), function(j) level[j] + load[j] * common +
+                 rnorm(quarters, 0, 1.2))
+  treated <- as.numeric(Y0[, 1:3] %*% c(0.45, 0.35, 0.20)) + rnorm(quarters, 0, 0.6)
+  treated <- treated - 6 * (tq >= adopt)
+  names_d <- sprintf("County %02d", seq_len(donors))
+  out <- rbind(
+    data.frame(county = "Lakeview", quarter = tq, ban = 1L,
+               resp_visits = round(treated, 1)),
+    do.call(rbind, lapply(seq_len(donors), function(j)
+      data.frame(county = names_d[j], quarter = tq, ban = 0L,
+                 resp_visits = round(Y0[, j], 1)))))
+  tibble::as_tibble(out)
+}
+
+# A switching replications sample. Forty schools are followed for twelve
+# years. Ten adopt a tutoring program in year five, ten in year eight, eight
+# in year ten, and twelve never do. The effect starts at two points and grows
+# by one point for every further year a school has the program, the kind of
+# growing effect that makes an ordinary two way fixed effects regression
+# misleading.
+make_staggered_sample <- function(seed = 6262) {
+  local_seed(seed)
+  cohorts <- c(rep(5, 10), rep(8, 10), rep(10, 8), rep(0, 12))
+  n <- length(cohorts)
+  years <- 1:12
+  school_level <- rnorm(n, 50, 6)
+  year_shift <- cumsum(c(0, rnorm(length(years) - 1, 0.6, 0.5)))
+  grid <- expand.grid(i = seq_len(n), year = years)
+  g <- cohorts[grid$i]
+  on <- g > 0 & grid$year >= g
+  effect <- ifelse(on, 2 + (grid$year - g), 0)
+  score <- school_level[grid$i] + year_shift[grid$year] + effect +
+    rnorm(nrow(grid), 0, 1.5)
+  out <- data.frame(school = sprintf("School %02d", grid$i), year = grid$year,
+                    first_year = g, math_score = round(score, 1))
+  tibble::as_tibble(out[order(out$school, out$year), ])
 }
 
 sample_specs <- list(
@@ -203,7 +250,7 @@ sample_specs <- list(
     outcome = "assessment", treat = "enrolled",
     covariates = c("tenure_years", "prior_score", "age", "remote"),
     blurb = paste(
-      "Six hundred employees. Some enrolled in a voluntary course; the",
+      "Seven hundred employees. Some enrolled in a voluntary course; the",
       "question is whether the course raised a later assessment. Enrollment",
       "tracks tenure and prior score, so a plain comparison overstates the",
       "gain. The built in true effect on those served is four points."
@@ -250,6 +297,42 @@ sample_specs <- list(
       "motivation lifts both enrollment and earnings, so a plain comparison",
       "overstates it. Distance to the site shifts enrollment without",
       "touching earnings directly. The built in true effect is eight units."
+    )
+  ),
+  synthetic = list(
+    label = "County smoking ban",
+    design = "synth",
+    outcome = "resp_visits", unit = "county", time = "quarter",
+    treat = "ban", adopt = 25,
+    blurb = paste(
+      "Seventeen counties report respiratory clinic visits per ten thousand",
+      "residents over thirty two quarters. Lakeview bans smoking in public",
+      "venues at quarter twenty five; the other sixteen never do. The built",
+      "in true effect is a drop of six visits from the ban onward."
+    )
+  ),
+  comparison = list(
+    label = "Discharge calls against a second hospital",
+    design = "cits",
+    outcome = "readmit_rate", time = "month", treat = "calls_program", intervention = 25,
+    blurb = paste(
+      "Two hospitals report monthly readmission rates over four years.",
+      "Riverside starts calling patients after discharge in month twenty",
+      "five. A coding change lowers both hospitals' rates by two points that",
+      "same month. The built in true effect of the calls is a further drop",
+      "of three points."
+    )
+  ),
+  switching = list(
+    label = "Tutoring adopted in waves",
+    design = "staggered",
+    outcome = "math_score", unit = "school", time = "year",
+    first = "first_year",
+    blurb = paste(
+      "Forty schools over twelve years. Tutoring arrives in three waves, in",
+      "years five, eight, and ten, and twelve schools never adopt it. The",
+      "built in effect starts at two points and grows by one each year a",
+      "school has the program."
     )
   )
 )

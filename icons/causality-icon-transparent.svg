@@ -6,7 +6,7 @@
        app's own signature rather than a separate mark. -->
   <g font-family="'IBM Plex Mono', ui-monospace, monospace" font-weight="600">
     <!-- treated row: O X O -->
-    <text x="7"  y="19" font-size="12" fill="#5aa9e6">O</text>
+    <text x="7"  y="19" font-size="12" fill="#e8833a">O</text>
     <text x="20" y="20" font-size="15" fill="#e8833a">X</text>
     <text x="34" y="19" font-size="12" fill="#e8833a">O</text>
 
